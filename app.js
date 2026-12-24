@@ -554,6 +554,111 @@ function renderHighlightedEnglish(enText, vocabIds) {
 }
 
 // =========================================================================
+// REAL-TIME RULE-BASED ENGLISH CHUNKER (0 KB data overhead, all 66 books)
+// =========================================================================
+const CHUNK_CLAUSE_STARTERS = new Set([
+  'and', 'but', 'for', 'nor', 'or', 'yet', 'so',
+  'because', 'although', 'though', 'unless', 'until', 'while', 'when', 'where',
+  'whereas', 'lest', 'since', 'that', 'which', 'who', 'whom', 'whose',
+  'whoever', 'whatever', 'before', 'after', 'if'
+]);
+const CHUNK_PREP_STARTERS = new Set([
+  'in', 'into', 'on', 'upon', 'over', 'under', 'above', 'below', 'from',
+  'through', 'throughout', 'with', 'without', 'against', 'among', 'between',
+  'toward', 'towards', 'about', 'concerning', 'according', 'to'
+]);
+
+function autoChunkEnglish(enText) {
+  const clean = String(enText || '').trim();
+  if (!clean) return [];
+
+  // Pass 1: Split after major punctuation (. ? ! ; : , —) keeping closing quotes attached
+  const rawSegments = clean
+    .replace(/([.!?;:,—][”"'’)\]]*)\s+/g, '$1\n')
+    .split('\n')
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  // Merge tiny fragments (e.g. "and," or "and, behold,") into neighbor so chunks feel natural
+  const merged = [];
+  for (let i = 0; i < rawSegments.length; i++) {
+    const seg = rawSegments[i];
+    const wordCount = (seg.match(/[A-Za-z]+/g) || []).length;
+    const isSentenceEnd = /[.?!:][”"'’)\]]*$/.test(seg);
+    const isShortConjPause = wordCount <= 2 && /,\s*$/.test(seg) && /^(and|but|for|now|then|yet|so|or)\b/i.test(seg);
+    if ((wordCount <= 1 || isShortConjPause) && !isSentenceEnd && i + 1 < rawSegments.length) {
+      rawSegments[i + 1] = seg + ' ' + rawSegments[i + 1];
+    } else if (wordCount <= 1 && merged.length > 0 && !/[.?!][”"'’)\]]*$/.test(merged[merged.length - 1])) {
+      merged[merged.length - 1] += ' ' + seg;
+    } else {
+      merged.push(seg);
+    }
+  }
+
+  function splitLongSegment(seg) {
+    const words = seg.split(/\s+/);
+    if (words.length < 8) return [seg];
+
+    const result = [];
+    let start = 0;
+
+    while (words.length - start >= 8) {
+      let splitAt = -1;
+      const maxScan = Math.min(words.length - 3, start + 9);
+
+      // Priority 1: Clause / conjunction boundary
+      for (let i = start + 3; i <= maxScan; i++) {
+        const w = words[i].toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
+        if (!CHUNK_CLAUSE_STARTERS.has(w)) continue;
+        // Avoid splitting short noun/modifier pairs like "one and only Son"
+        if ((w === 'and' || w === 'or') && words.length - i < 4) continue;
+        splitAt = i;
+        break;
+      }
+
+      // Priority 2: Prepositional / infinitive phrase boundary
+      if (splitAt === -1 && words.length - start >= 9) {
+        for (let i = start + 3; i <= maxScan; i++) {
+          const w = words[i].toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
+          if (CHUNK_PREP_STARTERS.has(w)) {
+            splitAt = i;
+            break;
+          }
+        }
+      }
+
+      // Priority 3: "of" boundary for very long segments (>= 12 words)
+      if (splitAt === -1 && words.length - start >= 12) {
+        for (let i = start + 4; i <= Math.min(words.length - 4, start + 10); i++) {
+          const w = words[i].toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
+          if (w === 'of') {
+            splitAt = i;
+            break;
+          }
+        }
+      }
+
+      if (splitAt === -1) break;
+      result.push(words.slice(start, splitAt).join(' '));
+      start = splitAt;
+    }
+
+    if (start < words.length) {
+      result.push(words.slice(start).join(' '));
+    }
+    return result;
+  }
+
+  const finalChunks = [];
+  for (const seg of merged) {
+    for (const part of splitLongSegment(seg)) {
+      finalChunks.push(part);
+    }
+  }
+  return finalChunks;
+}
+
+// =========================================================================
 // PROGRESS & TONGDOK HELPERS
 // =========================================================================
 function getReadChapters(bookId) {
@@ -833,6 +938,26 @@ function renderReadingTab() {
             ${showKo ? `<p class="font-ko-serif mt-2.5 rounded-xl px-2.5 py-2 text-[12px] leading-relaxed" style="background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-soft);">전체 번역: ${escapeHtml(koTxt)}</p>` : ''}
           `;
         }
+        if (currentMode === 'chunk' && !hasChunks) {
+          const autoChunks = showEn ? autoChunkEnglish(enTxt) : [];
+          return `
+            ${showEn ? `
+              <div class="mb-1 flex items-center justify-between text-[10.5px] font-medium" style="color: var(--text-soft);">
+                <span>자동 끊어읽기 · 구문 단위</span>
+                <span>단어 탭으로 바로 뜻 보기</span>
+              </div>
+              <div class="chunk-list">
+                ${autoChunks.map((chunkEn, idx) => `
+                  <div class="chunk-card flex items-baseline gap-2">
+                    <span class="shrink-0 font-mono text-[10.5px] font-semibold" style="color: var(--accent); opacity: 0.75;">${idx + 1}</span>
+                    <p class="font-en leading-[1.65]" style="font-size: ${Math.max(14, enSize - 1)}px; color: var(--text);">${renderHighlightedEnglish(chunkEn, v.vocabIds)}</p>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+            ${showKo ? `<p class="font-ko-serif ${showEn ? 'mt-2.5' : ''} rounded-xl px-3 py-2 leading-[1.7]" style="font-size: ${koSize}px; background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-muted);">${showEn ? '<span class="mr-1 text-[11px] font-semibold" style="color: var(--text-soft);">전체 번역</span>' : ''}${escapeHtml(koTxt)}</p>` : ''}
+          `;
+        }
         if (currentMode === 'grammar' && hasGrammarSegs) {
           return `
             <div class="space-y-2.5">
@@ -852,7 +977,6 @@ function renderReadingTab() {
             ${showEn ? `<p class="font-en leading-[1.72]" style="font-size: ${enSize}px; color: var(--text);">${renderHighlightedEnglish(enTxt, v.vocabIds)}</p>` : ''}
             ${showKo ? `<p class="font-ko-serif leading-[1.72]" style="font-size: ${koSize}px; color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
           </div>
-          ${currentMode === 'chunk' && !hasChunks ? `<p class="mt-2 text-[11px]" style="color: var(--text-soft);">※ 이 구절은 아직 끊어읽기 데이터가 없습니다 (단어를 탭해 즉시 검색할 수 있습니다).</p>` : ''}
           ${currentMode === 'grammar' && !hasGrammarSegs ? `<p class="mt-2 text-[11px]" style="color: var(--text-soft);">※ 이 구절은 아직 인라인 문법 태그가 없습니다.</p>` : ''}
         `;
       })();
