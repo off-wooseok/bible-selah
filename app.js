@@ -123,6 +123,9 @@ async function idbDeleteTranslation(id) {
 let booksCatalog = { books: [] };
 let loadedBooksCache = {}; // { bookId: rawBookWithMergedGrammar }
 let VOCAB_DICT = {};
+let VOCAB_SINGLE_INDEX = new Map();
+let VOCAB_PHRASE_INDEX = new Map();
+let VOCAB_SCOPED_SINGLE = new Map();
 let GRAMMAR_MAP = {};
 
 let state = loadState();
@@ -135,6 +138,7 @@ let popStep = 1;
 let popVerse = null;
 let vocabFilter = 'saved';
 let vocabQuery = '';
+let vocabVisibleLimit = 40;
 let reviewMode = 'flashcard';
 let reviewSource = 'all';
 let flashcardIndex = 0;
@@ -222,6 +226,7 @@ async function bootstrapData() {
     ]);
     booksCatalog = catalog;
     VOCAB_DICT = vocab;
+    buildVocabIndex();
     GRAMMAR_MAP = grammar;
 
     await warmActiveTranslations();
@@ -364,56 +369,188 @@ function refreshIcons() {
   }
 }
 
+// =========================================================================
+// O(1) GLOBAL VOCAB INDEX & LIGHTWEIGHT LEMMATIZER (Zero per-word RegExp!)
+// =========================================================================
+function buildVocabIndex() {
+  VOCAB_SINGLE_INDEX = new Map();
+  VOCAB_PHRASE_INDEX = new Map();
+  VOCAB_SCOPED_SINGLE = new Map();
+
+  for (const [id, entry] of Object.entries(VOCAB_DICT || {})) {
+    const scopedOnly = !!entry.scopedOnly;
+    const cleanHead = String(entry.word || '')
+      .replace(/\s*\([^)]*\)/g, '')
+      .replace(/\s*\.\.\.\s*from/g, '')
+      .trim()
+      .toLowerCase();
+
+    const parts = cleanHead.split(/\s+/).filter(Boolean);
+    if (parts.length > 1) {
+      const first = parts[0];
+      if (!VOCAB_PHRASE_INDEX.has(first)) VOCAB_PHRASE_INDEX.set(first, []);
+      VOCAB_PHRASE_INDEX.get(first).push({ words: parts, id, scopedOnly });
+    } else if (parts.length === 1) {
+      if (scopedOnly) {
+        if (!VOCAB_SCOPED_SINGLE.has(parts[0])) VOCAB_SCOPED_SINGLE.set(parts[0], id);
+      } else {
+        if (!VOCAB_SINGLE_INDEX.has(parts[0])) VOCAB_SINGLE_INDEX.set(parts[0], id);
+      }
+    }
+
+    if (Array.isArray(entry.forms)) {
+      const targetMap = scopedOnly ? VOCAB_SCOPED_SINGLE : VOCAB_SINGLE_INDEX;
+      for (const f of entry.forms) {
+        const lf = String(f).toLowerCase();
+        if (!targetMap.has(lf)) targetMap.set(lf, id);
+      }
+    }
+  }
+
+  for (const arr of VOCAB_PHRASE_INDEX.values()) {
+    arr.sort((a, b) => b.words.length - a.words.length);
+  }
+}
+
+function lookupGlobalVocabId(low) {
+  if (VOCAB_SINGLE_INDEX.has(low)) return VOCAB_SINGLE_INDEX.get(low);
+  if (low.length < 4) return null;
+
+  if (low.endsWith('ies') && low.length > 4) {
+    const c = low.slice(0, -3) + 'y';
+    if (VOCAB_SINGLE_INDEX.has(c)) return VOCAB_SINGLE_INDEX.get(c);
+  }
+  if (low.endsWith('es') && low.length > 4) {
+    const c1 = low.slice(0, -2);
+    if (VOCAB_SINGLE_INDEX.has(c1)) return VOCAB_SINGLE_INDEX.get(c1);
+    const c2 = low.slice(0, -1);
+    if (VOCAB_SINGLE_INDEX.has(c2)) return VOCAB_SINGLE_INDEX.get(c2);
+  }
+  if (low.endsWith('s') && !low.endsWith('ss')) {
+    const c = low.slice(0, -1);
+    if (VOCAB_SINGLE_INDEX.has(c)) return VOCAB_SINGLE_INDEX.get(c);
+  }
+  if (low.endsWith('ied') && low.length > 4) {
+    const c = low.slice(0, -3) + 'y';
+    if (VOCAB_SINGLE_INDEX.has(c)) return VOCAB_SINGLE_INDEX.get(c);
+  }
+  if (low.endsWith('ed') && low.length > 4) {
+    const base = low.slice(0, -2);
+    if (VOCAB_SINGLE_INDEX.has(base)) return VOCAB_SINGLE_INDEX.get(base);
+    if (VOCAB_SINGLE_INDEX.has(base + 'e')) return VOCAB_SINGLE_INDEX.get(base + 'e');
+    if (base.length >= 3 && base[base.length - 1] === base[base.length - 2]) {
+      const undoubled = base.slice(0, -1);
+      if (VOCAB_SINGLE_INDEX.has(undoubled)) return VOCAB_SINGLE_INDEX.get(undoubled);
+    }
+  }
+  if (low.endsWith('ing') && low.length > 5) {
+    const base = low.slice(0, -3);
+    if (VOCAB_SINGLE_INDEX.has(base)) return VOCAB_SINGLE_INDEX.get(base);
+    if (VOCAB_SINGLE_INDEX.has(base + 'e')) return VOCAB_SINGLE_INDEX.get(base + 'e');
+    if (base.length >= 3 && base[base.length - 1] === base[base.length - 2]) {
+      const undoubled = base.slice(0, -1);
+      if (VOCAB_SINGLE_INDEX.has(undoubled)) return VOCAB_SINGLE_INDEX.get(undoubled);
+    }
+  }
+  if (low.endsWith('ily') && low.length > 5) {
+    const c = low.slice(0, -3) + 'y';
+    if (VOCAB_SINGLE_INDEX.has(c)) return VOCAB_SINGLE_INDEX.get(c);
+  }
+  if (low.endsWith('ly') && low.length > 5) {
+    const c = low.slice(0, -2);
+    if (VOCAB_SINGLE_INDEX.has(c)) return VOCAB_SINGLE_INDEX.get(c);
+  }
+  return null;
+}
+
 function renderHighlightedEnglish(enText, vocabIds) {
   if (!enText) return '';
   if (!state.showHighlights) {
     return escapeHtml(enText);
   }
 
-  const phraseMap = {
-    'beginning': '\\bbeginning\\b', 'heavens': '\\bheavens\\b', 'formless': '\\bformless\\b',
-    'deep': '\\bthe deep\\b', 'hovering': '\\bhovering\\b', 'let-there-be': '\\bLet there be\\b',
-    'divided': '\\bdivided\\b', 'called': '\\bcalled\\b', 'shepherd': '\\bshepherd\\b',
-    'lack': '\\black\\b', 'pastures': '\\bpastures\\b', 'still': '\\bstill\\b',
-    'restores': '\\brestores\\b', 'righteousness': '\\brighteousness\\b', 'sake': '\\bsake\\b',
-    'fear': '\\bfear\\b', 'for-conj': '\\b[Ff]or\\b', 'staff': '\\bstaff\\b',
-    'presence': '\\bpresence\\b', 'anoint': '\\banoint\\b', 'loving-kindness': '\\bloving kindness\\b',
-    'dwell': '\\bdwell\\b', 'word-logos': '\\bthe Word\\b', 'with-god': '\\bwith God\\b',
-    'the-same': '\\bThe same\\b', 'through': '\\bthrough\\b', 'life': '\\blife\\b',
-    'overcome': '\\bovercome\\b', 'condemnation': '\\bcondemnation\\b', 'according-to': '\\baccording to\\b',
-    'flesh': '\\bflesh\\b', 'law': '\\blaw\\b', 'likeness': '\\blikeness\\b',
-    'in-that': '\\bin that\\b', 'ordinance': '\\bordinance\\b', 'fulfilled': '\\bfulfilled\\b',
-    'set-minds-on': '\\bset their minds on\\b', 'mind': '\\bmind\\b'
-  };
+  const tokens = enText.match(/[A-Za-z]+(?:['\u2019-][A-Za-z]+)*|[^A-Za-z]+/g);
+  if (!tokens) return escapeHtml(enText);
 
-  let working = escapeHtml(enText);
-  const tokens = [];
-  (vocabIds || []).forEach(id => {
-    if (!VOCAB_DICT[id] || !phraseMap[id]) return;
-    const regex = new RegExp(phraseMap[id]);
-    working = working.replace(regex, (match) => {
-      const idx = tokens.length;
-      const isSaved = state.savedVocabIds.includes(id);
-      tokens.push(`<button type="button" data-vocab-id="${id}" class="vocab-word ${isSaved ? 'is-saved' : ''}">${match}</button>`);
-      return `@@VOCAB_${idx}@@`;
-    });
-  });
+  const scopedSet = (vocabIds && vocabIds.length) ? new Set(vocabIds) : null;
+  const savedSet = new Set(state.savedVocabIds || []);
+  const customMap = state.customVocab || null;
+  const out = [];
 
-  const segments = working.split(/(@@VOCAB_\d+@@)/g);
-  const wrapped = segments.map(seg => {
-    if (/^@@VOCAB_\d+@@$/.test(seg)) return seg;
-    return seg.replace(/(&(?:quot|amp|lt|gt|#39);)|\b([A-Za-z][A-Za-z'\u2019-]*)\b/g, (match, entity, word) => {
-      if (entity) return entity;
-      const cleanKey = word.toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (!cleanKey) return word;
-      const customId = 'u-' + cleanKey;
-      if (state.customVocab && state.customVocab[customId]) {
-        return `<button type="button" data-vocab-id="${customId}" class="vocab-word is-saved">${word}</button>`;
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const chCode = tok.charCodeAt(0);
+    const isWord = (chCode >= 65 && chCode <= 90) || (chCode >= 97 && chCode <= 122);
+    if (!isWord) {
+      out.push(escapeHtml(tok));
+      continue;
+    }
+
+    const low = tok.toLowerCase();
+
+    // 1) Multi-word phrase check (O(1) first-word index, longest-first)
+    let matchedPhrase = null;
+    const phraseCands = VOCAB_PHRASE_INDEX.get(low);
+    if (phraseCands) {
+      for (const cand of phraseCands) {
+        if (cand.scopedOnly && (!scopedSet || !scopedSet.has(cand.id))) continue;
+        const need = cand.words.length;
+        const endIdx = i + (need - 1) * 2;
+        if (endIdx >= tokens.length) continue;
+        let ok = true;
+        for (let k = 1; k < need; k++) {
+          const sep = tokens[i + k * 2 - 1];
+          const nextWord = tokens[i + k * 2];
+          if (!/^\s+$/.test(sep) || nextWord.toLowerCase() !== cand.words[k]) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          matchedPhrase = { id: cand.id, endIdx };
+          break;
+        }
       }
-      return `<span class="plain-word" data-plain-word="${escapeHtml(word)}">${word}</span>`;
-    });
-  }).join('');
-  return wrapped.replace(/@@VOCAB_(\d+)@@/g, (_, idx) => tokens[Number(idx)] || '');
+    }
+
+    if (matchedPhrase) {
+      const phraseText = tokens.slice(i, matchedPhrase.endIdx + 1).join('');
+      const isSaved = savedSet.has(matchedPhrase.id);
+      out.push(`<button type="button" data-vocab-id="${matchedPhrase.id}" class="vocab-word ${isSaved ? 'is-saved' : ''}">${escapeHtml(phraseText)}</button>`);
+      i = matchedPhrase.endIdx;
+      continue;
+    }
+
+    // 2) Curated verse-scoped single word (e.g. for-conj, called, life)
+    let vocabId = null;
+    if (scopedSet && VOCAB_SCOPED_SINGLE.has(low)) {
+      const sid = VOCAB_SCOPED_SINGLE.get(low);
+      if (scopedSet.has(sid)) vocabId = sid;
+    }
+
+    // 3) Global O(1) dictionary + lightweight stemmer
+    if (!vocabId) {
+      vocabId = lookupGlobalVocabId(low);
+    }
+
+    if (vocabId) {
+      const isSaved = savedSet.has(vocabId);
+      out.push(`<button type="button" data-vocab-id="${vocabId}" class="vocab-word ${isSaved ? 'is-saved' : ''}">${escapeHtml(tok)}</button>`);
+      continue;
+    }
+
+    // 4) User-added custom vocabulary
+    const cleanKey = low.replace(/[^a-z0-9]/g, '');
+    if (cleanKey && customMap && customMap['u-' + cleanKey]) {
+      out.push(`<button type="button" data-vocab-id="u-${cleanKey}" class="vocab-word is-saved">${escapeHtml(tok)}</button>`);
+      continue;
+    }
+
+    // 5) Plain interactive word
+    out.push(`<span class="plain-word" data-plain-word="${escapeHtml(tok)}">${escapeHtml(tok)}</span>`);
+  }
+
+  return out.join('');
 }
 
 // =========================================================================
@@ -1052,7 +1189,9 @@ function renderVocabTab() {
     listEl.innerHTML = `<div class="surface-card rounded-2xl p-8 text-center"><p class="text-sm font-semibold">표시할 단어가 없습니다</p><p class="mt-1 text-xs" style="color: var(--text-muted);">읽기 탭에서 아무 영어 단어든 눌러 저장해 보세요.</p></div>`;
     return;
   }
-  listEl.innerHTML = items.map(w => {
+  const visibleItems = items.slice(0, vocabVisibleLimit);
+  const remainCount = items.length - visibleItems.length;
+  listEl.innerHTML = visibleItems.map(w => {
     const isSaved = state.savedVocabIds.includes(w.id);
     const mastery = state.mastery[w.id];
     return `
@@ -1077,7 +1216,12 @@ function renderVocabTab() {
         <p class="mt-2 rounded-xl px-2.5 py-2 text-xs leading-relaxed" style="background-color: var(--bg-subtle); color: var(--text-muted);">${escapeHtml(w.confusing || '')}</p>
       </div>
     `;
-  }).join('');
+  }).join('') + (remainCount > 0 ? `
+    <button type="button" data-action="load-more-vocab"
+      class="btn-subtle w-full rounded-2xl py-3 text-xs font-semibold">
+      더 보기 (${remainCount.toLocaleString()}개 남음)
+    </button>
+  ` : '');
   refreshIcons();
 }
 
@@ -1605,9 +1749,14 @@ document.getElementById('local-translations-list').addEventListener('click', asy
 });
 
 // Vocab / Review / Add events
-document.querySelectorAll('.vocab-filter-btn').forEach(btn => btn.addEventListener('click', () => { vocabFilter = btn.dataset.vocabFilter; renderVocabTab(); }));
-document.getElementById('vocab-search').addEventListener('input', (e) => { vocabQuery = e.target.value; renderVocabTab(); });
+document.querySelectorAll('.vocab-filter-btn').forEach(btn => btn.addEventListener('click', () => { vocabFilter = btn.dataset.vocabFilter; vocabVisibleLimit = 40; renderVocabTab(); }));
+document.getElementById('vocab-search').addEventListener('input', (e) => { vocabQuery = e.target.value; vocabVisibleLimit = 40; renderVocabTab(); });
 document.getElementById('vocab-list').addEventListener('click', (e) => {
+  if (e.target.closest('[data-action="load-more-vocab"]')) {
+    vocabVisibleLimit += 40;
+    renderVocabTab();
+    return;
+  }
   const sb = e.target.closest('[data-action="quick-save-vocab"]');
   if (sb) {
     const id = sb.dataset.vocabId; const idx = state.savedVocabIds.indexOf(id);
