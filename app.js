@@ -147,6 +147,7 @@ let quizState = { list: [], index: 0, score: 0, answered: false, selected: null,
 let pendingConfirmCallback = null;
 let bookModalTab = 'all';
 let drawerBookId = null;
+let drawerCheckMode = false;
 
 // =========================================================================
 // DATA LOADING (Lazy per-book fetch for instant mobile startup)
@@ -221,7 +222,7 @@ async function bootstrapData() {
   try {
     const [catalog, vocab, grammar] = await Promise.all([
       fetchJson('./data/books.json'),
-      fetchJson('./data/study/vocab.json'),
+      fetchJson('./data/study/vocab.json?v=20261225-3'),
       fetchJson('./data/study/grammar.json')
     ]);
     booksCatalog = catalog;
@@ -1092,18 +1093,36 @@ function renderBooksCatalogModal() {
       const readList = getReadChapters(meta.id);
       const isAllDone = readList.length >= meta.chapters;
       document.getElementById('bcd-title').textContent = `${meta.koName} (${meta.enName})`;
-      document.getElementById('bcd-sub').textContent = `${readList.length} / ${meta.chapters}장 읽음`;
+      document.getElementById('bcd-sub').textContent = drawerCheckMode
+        ? `체크 모드 · 장을 눌러 읽음 표시 (${readList.length}/${meta.chapters}장)`
+        : `장을 눌러 바로 읽기 (${readList.length}/${meta.chapters}장 읽음)`;
       document.getElementById('bcd-toggle-all').textContent = isAllDone ? '전체 해제' : '전체 완료';
-      document.getElementById('bcd-open-read').classList.remove('hidden');
+
+      const checkModeBtn = document.getElementById('bcd-check-mode');
+      if (checkModeBtn) {
+        checkModeBtn.textContent = drawerCheckMode ? '체크 중 ✓' : '통독 체크';
+        checkModeBtn.style.backgroundColor = drawerCheckMode ? 'var(--accent)' : '';
+        checkModeBtn.style.color = drawerCheckMode ? 'var(--accent-text)' : '';
+      }
 
       document.getElementById('bcd-grid').innerHTML = Array.from({ length: meta.chapters }, (_, i) => {
         const num = i + 1;
         const done = readList.includes(num);
+        const isCurrent = !isCustomActive() && drawerBookId === state.activeBookId && num === Number(state.activeChapterNum);
+        const borderStyle = isCurrent
+          ? 'var(--accent)'
+          : (done ? 'var(--done-text)' : 'var(--border)');
+        const bgStyle = isCurrent
+          ? 'var(--accent-soft)'
+          : (done ? 'var(--done-bg)' : 'var(--bg-elevated)');
+        const colorStyle = isCurrent
+          ? 'var(--accent)'
+          : (done ? 'var(--done-text)' : 'var(--text)');
         return `
           <button type="button" data-drawer-ch="${num}"
             class="flex h-8 items-center justify-center rounded-lg border text-[11px] font-semibold tabular-nums"
-            style="border-color: ${done ? 'var(--done-text)' : 'var(--border)'}; background-color: ${done ? 'var(--done-bg)' : 'var(--bg-elevated)'}; color: ${done ? 'var(--done-text)' : 'var(--text)'};">
-            ${num}
+            style="border-color: ${borderStyle}; background-color: ${bgStyle}; color: ${colorStyle}; ${isCurrent ? 'box-shadow: inset 0 0 0 1px var(--accent);' : ''}">
+            ${num}${done ? '✓' : ''}
           </button>
         `;
       }).join('');
@@ -1662,6 +1681,8 @@ document.querySelectorAll('.nav-tab').forEach(btn => btn.addEventListener('click
 
 // Book & Chapter Navigator
 document.getElementById('btn-pick-book').addEventListener('click', () => {
+  drawerCheckMode = false;
+  if (!isCustomActive()) drawerBookId = state.activeBookId;
   renderBooksCatalogModal();
   const m = document.getElementById('books-modal');
   m.classList.remove('hidden');
@@ -1687,6 +1708,7 @@ document.querySelectorAll('[data-quick-jump]').forEach(btn => {
 
 // 66-book modal
 document.getElementById('btn-open-books').addEventListener('click', () => {
+  drawerCheckMode = false;
   renderBooksCatalogModal();
   const m = document.getElementById('books-modal');
   m.classList.remove('hidden');
@@ -1707,21 +1729,26 @@ document.getElementById('books-catalog-list').addEventListener('click', (e) => {
   const db = e.target.closest('[data-open-drawer]');
   if (db) { drawerBookId = (drawerBookId === db.dataset.openDrawer) ? null : db.dataset.openDrawer; renderBooksCatalogModal(); }
 });
-document.getElementById('bcd-close').addEventListener('click', () => { drawerBookId = null; renderBooksCatalogModal(); });
+document.getElementById('bcd-close').addEventListener('click', () => { drawerBookId = null; drawerCheckMode = false; renderBooksCatalogModal(); });
 document.getElementById('bcd-toggle-all').addEventListener('click', () => { if (!drawerBookId) return; toggleWholeBookRead(drawerBookId); renderBooksCatalogModal(); if (state.activeTab === 'read') renderReadingTab(); });
-document.getElementById('bcd-open-read').addEventListener('click', async () => {
-  if (!drawerBookId) return;
+document.getElementById('bcd-check-mode').addEventListener('click', () => {
+  drawerCheckMode = !drawerCheckMode;
+  renderBooksCatalogModal();
+});
+document.getElementById('bcd-grid').addEventListener('click', async (e) => {
+  const cb = e.target.closest('[data-drawer-ch]');
+  if (!cb || !drawerBookId) return;
+  const chNum = Number(cb.dataset.drawerCh);
+  if (drawerCheckMode) {
+    toggleSingleChapterRead(drawerBookId, chNum);
+    renderBooksCatalogModal();
+    if (state.activeTab === 'read') renderReadingTab();
+    return;
+  }
   const m = document.getElementById('books-modal');
   m.classList.add('hidden');
   m.classList.remove('flex');
-  await navigateToBookChapter(drawerBookId, 1);
-});
-document.getElementById('bcd-grid').addEventListener('click', (e) => {
-  const cb = e.target.closest('[data-drawer-ch]');
-  if (!cb || !drawerBookId) return;
-  toggleSingleChapterRead(drawerBookId, Number(cb.dataset.drawerCh));
-  renderBooksCatalogModal();
-  if (state.activeTab === 'read') renderReadingTab();
+  await navigateToBookChapter(drawerBookId, chNum);
 });
 
 // Theme / settings / layout / font
