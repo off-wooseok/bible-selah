@@ -1,0 +1,1565 @@
+{
+  "gen-1-1": {
+    "vocabIds": [
+      "beginning",
+      "heavens"
+    ],
+    "grammarTags": [
+      {
+        "label": "시간 부사구 도치",
+        "tone": "blue"
+      },
+      {
+        "label": "복수 명사 관용 표현",
+        "tone": "amber"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "In the beginning,",
+        "role": "시간 부사구 (문두 강조)",
+        "tone": "blue"
+      },
+      {
+        "text": "God created",
+        "role": "주어 + 타동사(과거)",
+        "tone": "green"
+      },
+      {
+        "text": "the heavens and the earth.",
+        "role": "목적어 (온 우주 전체)",
+        "tone": "amber"
+      }
+    ],
+    "grammarNote": "영어 성경의 첫 문장은 시간 부사구 \"In the beginning\"을 문장 앞에 두어 시작을 엄숙하게 강조합니다. \"heavens\"를 복수형으로 쓴 것은 구약 히브리어(샤마임)의 복수 형태를 반영해 하늘 전체와 우주를 가리키는 성경식 표현입니다.",
+    "chunks": [
+      {
+        "en": "In the beginning,",
+        "ko": "태초에,"
+      },
+      {
+        "en": "God created",
+        "ko": "하나님이 창조하셨다"
+      },
+      {
+        "en": "the heavens and the earth.",
+        "ko": "하늘들과 땅을(온 우주를)."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "In the beginning,",
+        "tag": "시간 부사구",
+        "tone": "blue"
+      },
+      {
+        "en": "God",
+        "tag": "S",
+        "tone": "green"
+      },
+      {
+        "en": "created",
+        "tag": "V",
+        "tone": "rose"
+      },
+      {
+        "en": "the heavens and the earth.",
+        "tag": "O (복수 관용)",
+        "tone": "amber"
+      }
+    ]
+  },
+  "gen-1-2": {
+    "vocabIds": [
+      "formless",
+      "deep",
+      "hovering"
+    ],
+    "grammarTags": [
+      {
+        "label": "과거진행형",
+        "tone": "green"
+      },
+      {
+        "label": "형용사의 명사화",
+        "tone": "amber"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "was formless and empty",
+        "role": "2형식 (주격 보어 형용사 병렬)",
+        "tone": "blue"
+      },
+      {
+        "text": "on the surface of the deep",
+        "role": "전치사구 (the + 형용사 = 명사)",
+        "tone": "amber"
+      },
+      {
+        "text": "was hovering over",
+        "role": "과거진행 (지속적 움직임)",
+        "tone": "green"
+      }
+    ],
+    "grammarNote": "\"the deep\"은 형용사 deep 앞에 정관사 the를 붙여 \"깊은 바다/심연\"이라는 명사로 쓰인 표현입니다. \"was hovering\"은 과거진행형을 사용하여, 창조 직전의 수면 위를 하나님의 영이 품듯이 맴돌고 있던 역동적인 상태를 생생하게 그려냅니다.",
+    "chunks": [
+      {
+        "en": "The earth was",
+        "ko": "그 땅은 ~였다"
+      },
+      {
+        "en": "formless and empty.",
+        "ko": "형태가 없고 비어 있는 상태."
+      },
+      {
+        "en": "Darkness was on the surface of the deep",
+        "ko": "어둠이 깊은 심연의 표면 위에 있었고"
+      },
+      {
+        "en": "and God's Spirit was hovering",
+        "ko": "하나님의 영은 맴돌고 계셨다"
+      },
+      {
+        "en": "over the surface of the waters.",
+        "ko": "물들의 표면 위를."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "The earth",
+        "tag": "S",
+        "tone": "green"
+      },
+      {
+        "en": "was formless and empty.",
+        "tag": "2형식 V+C",
+        "tone": "blue"
+      },
+      {
+        "en": "Darkness was on the surface of the deep",
+        "tag": "전치사구(the+형용사)",
+        "tone": "amber"
+      },
+      {
+        "en": "and God's Spirit",
+        "tag": "S",
+        "tone": "green"
+      },
+      {
+        "en": "was hovering",
+        "tag": "V 과거진행",
+        "tone": "rose"
+      },
+      {
+        "en": "over the surface of the waters.",
+        "tag": "Prep",
+        "tone": "blue"
+      }
+    ]
+  },
+  "gen-1-3": {
+    "vocabIds": [
+      "let-there-be"
+    ],
+    "grammarTags": [
+      {
+        "label": "Let + there be 기원/명령",
+        "tone": "rose"
+      },
+      {
+        "label": "유도부사 there 구문",
+        "tone": "blue"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "Let there be light",
+        "role": "3인칭 명령/기원 구문",
+        "tone": "rose"
+      },
+      {
+        "text": "and there was light.",
+        "role": "결과 + there + be동사 (존재)",
+        "tone": "blue"
+      }
+    ],
+    "grammarNote": "\"Let there be + 명사\"는 \"~이 있으라\"라는 성경 특유의 선언적 명령(기원법) 구조입니다. 일반 사역동사 let(~하게 허락하다)보다 훨씬 강하고 권위 있는 창조의 선포로 읽어야 합니다. 뒤의 \"there was light\"와 짝을 이루어 말씀과 성취를 대조합니다.",
+    "chunks": [
+      {
+        "en": "God said,",
+        "ko": "하나님이 말씀하셨다,"
+      },
+      {
+        "en": "\"Let there be light,\"",
+        "ko": "\"빛이 있으라,\""
+      },
+      {
+        "en": "and there was light.",
+        "ko": "그러자 빛이 있었다."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "God said,",
+        "tag": "S+V",
+        "tone": "green"
+      },
+      {
+        "en": "\"Let there be light,\"",
+        "tag": "기원/선언 구문",
+        "tone": "rose"
+      },
+      {
+        "en": "and there was",
+        "tag": "유도부사+V",
+        "tone": "blue"
+      },
+      {
+        "en": "light.",
+        "tag": "진주어 S",
+        "tone": "amber"
+      }
+    ]
+  },
+  "gen-1-4": {
+    "vocabIds": [
+      "divided"
+    ],
+    "grammarTags": [
+      {
+        "label": "명사절 that",
+        "tone": "blue"
+      },
+      {
+        "label": "divide A from B",
+        "tone": "green"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "saw that it was good.",
+        "role": "접속사 that 명사절 (목적어)",
+        "tone": "blue"
+      },
+      {
+        "text": "divided the light from the darkness.",
+        "role": "divide A from B (A와 B를 분리하다)",
+        "tone": "green"
+      }
+    ],
+    "grammarNote": "\"divide A from B\"는 A를 B로부터 갈라놓는다는 전치사 짝꿍 표현입니다. 일상 영어에서는 split/separate를 자주 쓰지만, 성경에서는 \"divided A from B\" 패턴이 자주 등장합니다.",
+    "chunks": [
+      {
+        "en": "God saw the light,",
+        "ko": "하나님이 그 빛을 보셨다,"
+      },
+      {
+        "en": "and saw that it was good.",
+        "ko": "그리고 그것이 좋다는 것을 보셨다."
+      },
+      {
+        "en": "God divided the light",
+        "ko": "하나님이 그 빛을 나누셨다"
+      },
+      {
+        "en": "from the darkness.",
+        "ko": "어둠으로부터."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "God saw the light,",
+        "tag": "S+V+O",
+        "tone": "green"
+      },
+      {
+        "en": "and saw",
+        "tag": "V 병렬",
+        "tone": "rose"
+      },
+      {
+        "en": "that it was good.",
+        "tag": "that 명사절(O)",
+        "tone": "blue"
+      },
+      {
+        "en": "God divided the light",
+        "tag": "divide A",
+        "tone": "green"
+      },
+      {
+        "en": "from the darkness.",
+        "tag": "from B (Prep)",
+        "tone": "amber"
+      }
+    ]
+  },
+  "gen-1-5": {
+    "vocabIds": [
+      "called"
+    ],
+    "grammarTags": [
+      {
+        "label": "5형식 (call A B)",
+        "tone": "green"
+      },
+      {
+        "label": "목적어 도치",
+        "tone": "rose"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "called the light \"day\"",
+        "role": "5형식 (목적어 + 목적보어)",
+        "tone": "green"
+      },
+      {
+        "text": "and the darkness he called \"night\".",
+        "role": "목적어 문두 도치 (대조 강조)",
+        "tone": "rose"
+      }
+    ],
+    "grammarNote": "두 번째 절에서 정상 어순인 \"he called the darkness 'night'\" 대신 목적어 \"the darkness\"를 문장 앞으로 꺼내 \"빛(day)\"과 \"어둠(night)\"을 선명하게 대조(대구법)했습니다. 시적·고전 문체에서 자주 보이는 도치입니다.",
+    "chunks": [
+      {
+        "en": "God called the light \"day\",",
+        "ko": "하나님이 빛을 \"낮\"이라 부르셨고,"
+      },
+      {
+        "en": "and the darkness he called \"night\".",
+        "ko": "어둠은 그분이 \"밤\"이라 부르셨다."
+      },
+      {
+        "en": "There was evening and there was morning,",
+        "ko": "저녁이 있었고 아침이 있었다,"
+      },
+      {
+        "en": "the first day.",
+        "ko": "첫째 날."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "God called the light \"day\",",
+        "tag": "5형식 V+O+C",
+        "tone": "green"
+      },
+      {
+        "en": "and the darkness",
+        "tag": "O 도치 강조",
+        "tone": "rose"
+      },
+      {
+        "en": "he called \"night\".",
+        "tag": "S+V+C",
+        "tone": "amber"
+      },
+      {
+        "en": "There was evening and there was morning, the first day.",
+        "tag": "존재 구문",
+        "tone": "blue"
+      }
+    ]
+  },
+  "psa-23-1": {
+    "vocabIds": [
+      "shepherd",
+      "lack"
+    ],
+    "grammarTags": [
+      {
+        "label": "조동사 shall (확신)",
+        "tone": "rose"
+      },
+      {
+        "label": "세미콜론(;) 인과 연결",
+        "tone": "blue"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "Yahweh is my shepherd;",
+        "role": "은유적 명제 (원인)",
+        "tone": "blue"
+      },
+      {
+        "text": "I shall lack nothing.",
+        "role": "1인칭 shall + 타동사 lack (결과)",
+        "tone": "rose"
+      }
+    ],
+    "grammarNote": "세미콜론(;)이 한글의 \"~이니\" 같은 인과 연결 역할을 합니다. \"shall\"은 현대 회화에서는 잘 안 쓰지만, 성경에서는 화자의 강한 확신이나 확실한 미래 약속(\"반드시 ~할 것이다\")을 드러냅니다.",
+    "chunks": [
+      {
+        "en": "Yahweh is my shepherd;",
+        "ko": "여호와는 나의 목자이시다;"
+      },
+      {
+        "en": "I shall lack nothing.",
+        "ko": "나는 아무것도 부족하지 않을 것이다."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "Yahweh is my shepherd;",
+        "tag": "S+V+C (은유)",
+        "tone": "blue"
+      },
+      {
+        "en": "I",
+        "tag": "S",
+        "tone": "green"
+      },
+      {
+        "en": "shall lack",
+        "tag": "조동사+타동사",
+        "tone": "rose"
+      },
+      {
+        "en": "nothing.",
+        "tag": "O",
+        "tone": "amber"
+      }
+    ]
+  },
+  "psa-23-2": {
+    "vocabIds": [
+      "pastures",
+      "still"
+    ],
+    "grammarTags": [
+      {
+        "label": "사역동사 make + 동사원형",
+        "tone": "green"
+      },
+      {
+        "label": "다의어 형용사 still",
+        "tone": "amber"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "makes me lie down",
+        "role": "사역동사 make + 목적어 + 원형부정사",
+        "tone": "green"
+      },
+      {
+        "text": "beside still waters.",
+        "role": "전치사 beside + 형용사 still (잔잔한)",
+        "tone": "amber"
+      }
+    ],
+    "grammarNote": "사역동사 make 뒤에 목적어(me)와 원형부정사(lie)가 왔습니다. 이때 \"lie\"는 자동사(눕다)이며 lay(놓다)와 혼동하지 않도록 주의하세요. \"still\"은 \"여전히\"가 아니라 \"고요한, 잔잔한\"이라는 형용사입니다.",
+    "chunks": [
+      {
+        "en": "He makes me lie down",
+        "ko": "그분이 나를 눕게 하신다"
+      },
+      {
+        "en": "in green pastures.",
+        "ko": "푸른 목초지 안에."
+      },
+      {
+        "en": "He leads me",
+        "ko": "그분이 나를 이끄신다"
+      },
+      {
+        "en": "beside still waters.",
+        "ko": "잔잔한 물가 곁으로."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "He",
+        "tag": "S",
+        "tone": "green"
+      },
+      {
+        "en": "makes me lie down",
+        "tag": "사역 V+O+원형",
+        "tone": "rose"
+      },
+      {
+        "en": "in green pastures.",
+        "tag": "Prep (장소)",
+        "tone": "blue"
+      },
+      {
+        "en": "He leads me",
+        "tag": "S+V+O",
+        "tone": "green"
+      },
+      {
+        "en": "beside still waters.",
+        "tag": "Prep+형용사 still",
+        "tone": "amber"
+      }
+    ]
+  },
+  "psa-23-3": {
+    "vocabIds": [
+      "restores",
+      "righteousness",
+      "sake"
+    ],
+    "grammarTags": [
+      {
+        "label": "for one's sake 관용구",
+        "tone": "amber"
+      },
+      {
+        "label": "현재시제 (항상적 진리)",
+        "tone": "blue"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "He restores my soul.",
+        "role": "단순 현재 (변함없는 돌보심)",
+        "tone": "blue"
+      },
+      {
+        "text": "for his name's sake.",
+        "role": "관용구 (~을 위하여, ~때문에)",
+        "tone": "amber"
+      }
+    ],
+    "grammarNote": "\"for A's sake\"는 \"A를 위하여, A의 명예를 걸고\"라는 필수 성경 관용구입니다. 단순 현재시제(restores, guides)는 과거 일회성 사건이 아니라 목자가 늘 행하는 변함없는 성품을 나타냅니다.",
+    "chunks": [
+      {
+        "en": "He restores my soul.",
+        "ko": "그분이 내 영혼을 회복시키신다."
+      },
+      {
+        "en": "He guides me",
+        "ko": "그분이 나를 인도하신다"
+      },
+      {
+        "en": "in the paths of righteousness",
+        "ko": "의로움의 길들 안에서"
+      },
+      {
+        "en": "for his name's sake.",
+        "ko": "그분의 이름을 위하여."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "He restores my soul.",
+        "tag": "단순현재 S+V+O",
+        "tone": "green"
+      },
+      {
+        "en": "He guides me",
+        "tag": "S+V+O",
+        "tone": "green"
+      },
+      {
+        "en": "in the paths of righteousness",
+        "tag": "Prep 수식구",
+        "tone": "blue"
+      },
+      {
+        "en": "for his name's sake.",
+        "tag": "관용구 (~을 위해)",
+        "tone": "amber"
+      }
+    ]
+  },
+  "psa-23-4": {
+    "vocabIds": [
+      "fear",
+      "for-conj",
+      "staff"
+    ],
+    "grammarTags": [
+      {
+        "label": "양보 접속사 even though",
+        "tone": "blue"
+      },
+      {
+        "label": "이유 접속사 for",
+        "tone": "rose"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "Even though I walk through...",
+        "role": "양보 부사절 (비록 ~일지라도)",
+        "tone": "blue"
+      },
+      {
+        "text": "for you are with me.",
+        "role": "등위접속사 for (~이기 때문에)",
+        "tone": "rose"
+      },
+      {
+        "text": "Your rod and your staff, they comfort me.",
+        "role": "주어 강조 대명사 반복",
+        "tone": "green"
+      }
+    ],
+    "grammarNote": "콤마 뒤의 \"for\"는 전치사(~을 위해)가 아니라 \"왜냐하면 ~이기 때문에\"라는 이유 접속사입니다! 성경 독해에서 가장 자주 놓치는 포인트입니다. \"Your rod and your staff, they...\"처럼 주어를 먼저 내세운 뒤 대명사 they로 다시 받아 시적인 리듬과 강조를 줍니다.",
+    "chunks": [
+      {
+        "en": "Even though I walk through",
+        "ko": "비록 내가 걸어 지나갈지라도"
+      },
+      {
+        "en": "the valley of the shadow of death,",
+        "ko": "죽음의 그늘이 드리운 골짜기를,"
+      },
+      {
+        "en": "I will fear no evil,",
+        "ko": "나는 어떤 악도 두려워하지 않겠다,"
+      },
+      {
+        "en": "for you are with me.",
+        "ko": "왜냐하면 당신이 나와 함께 계시기 때문이다."
+      },
+      {
+        "en": "Your rod and your staff, they comfort me.",
+        "ko": "당신의 막대기와 지팡이, 그것들이 나를 위로한다."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "Even though I walk through the valley of the shadow of death,",
+        "tag": "양보절",
+        "tone": "blue"
+      },
+      {
+        "en": "I will fear no evil,",
+        "tag": "주절 S+V+O",
+        "tone": "green"
+      },
+      {
+        "en": "for you are with me.",
+        "tag": "이유 접속사 for",
+        "tone": "rose"
+      },
+      {
+        "en": "Your rod and your staff, they",
+        "tag": "S 반복 강조",
+        "tone": "amber"
+      },
+      {
+        "en": "comfort me.",
+        "tag": "V+O",
+        "tone": "green"
+      }
+    ]
+  },
+  "psa-23-5": {
+    "vocabIds": [
+      "presence",
+      "anoint"
+    ],
+    "grammarTags": [
+      {
+        "label": "전치사 before (위치)",
+        "tone": "amber"
+      },
+      {
+        "label": "in the presence of",
+        "tone": "blue"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "before me",
+        "role": "위치의 전치사 (~의 앞에)",
+        "tone": "amber"
+      },
+      {
+        "text": "in the presence of my enemies.",
+        "role": "전치사구 (~가 지켜보는 가운데)",
+        "tone": "blue"
+      },
+      {
+        "text": "anoint A with B",
+        "role": "A에게 B를 붓다/바르다",
+        "tone": "green"
+      }
+    ],
+    "grammarNote": "성경에서 \"before\"는 시간(~전에)보다 공간적 의미(\"~의 앞에서\")로 더 자주 쓰입니다. \"in the presence of\"는 직역하면 \"존재 안에\"이지만 실제로는 \"~의 면전에서/목전에서\"라는 뜻입니다.",
+    "chunks": [
+      {
+        "en": "You prepare a table before me",
+        "ko": "당신은 내 앞에 식탁을 차려 주신다"
+      },
+      {
+        "en": "in the presence of my enemies.",
+        "ko": "내 원수들이 지켜보는 앞에서."
+      },
+      {
+        "en": "You anoint my head with oil.",
+        "ko": "당신은 기름으로 내 머리에 바르신다."
+      },
+      {
+        "en": "My cup runs over.",
+        "ko": "내 잔이 넘쳐흐른다."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "You prepare a table",
+        "tag": "S+V+O",
+        "tone": "green"
+      },
+      {
+        "en": "before me",
+        "tag": "위치 Prep",
+        "tone": "amber"
+      },
+      {
+        "en": "in the presence of my enemies.",
+        "tag": "관용 전치사구",
+        "tone": "blue"
+      },
+      {
+        "en": "You anoint my head with oil.",
+        "tag": "anoint A with B",
+        "tone": "rose"
+      },
+      {
+        "en": "My cup runs over.",
+        "tag": "자동사+부사",
+        "tone": "green"
+      }
+    ]
+  },
+  "psa-23-6": {
+    "vocabIds": [
+      "loving-kindness",
+      "dwell"
+    ],
+    "grammarTags": [
+      {
+        "label": "문두 부사 surely",
+        "tone": "blue"
+      },
+      {
+        "label": "시간 대격 all the days",
+        "tone": "green"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "Surely",
+        "role": "확신의 문장 부사 (정녕, 반드시)",
+        "tone": "blue"
+      },
+      {
+        "text": "all the days of my life,",
+        "role": "전치사 없는 기간 부사구 (평생 동안)",
+        "tone": "green"
+      },
+      {
+        "text": "dwell in Yahweh's house forever.",
+        "role": "자동사 dwell + 장소 전치사 in",
+        "tone": "amber"
+      }
+    ],
+    "grammarNote": "\"all the days of my life\"는 앞에 전치사(for, during)가 없지만 전체가 \"내 평생 동안\"이라는 부사구로 기능합니다. \"dwell\"은 단순 거주(live)보다 깊이 정착하여 함께 거한다는 뉘앙스의 성경 어휘입니다.",
+    "chunks": [
+      {
+        "en": "Surely goodness and loving kindness",
+        "ko": "정녕 선하심과 한결같은 사랑이"
+      },
+      {
+        "en": "shall follow me",
+        "ko": "나를 따를 것이다"
+      },
+      {
+        "en": "all the days of my life,",
+        "ko": "내 평생의 모든 날 동안,"
+      },
+      {
+        "en": "and I will dwell in Yahweh's house forever.",
+        "ko": "그리고 나는 여호와의 집에 영원히 거할 것이다."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "Surely",
+        "tag": "확신 부사",
+        "tone": "blue"
+      },
+      {
+        "en": "goodness and loving kindness",
+        "tag": "S",
+        "tone": "green"
+      },
+      {
+        "en": "shall follow me",
+        "tag": "조동사+V+O",
+        "tone": "rose"
+      },
+      {
+        "en": "all the days of my life,",
+        "tag": "기간 부사구",
+        "tone": "amber"
+      },
+      {
+        "en": "and I will dwell in Yahweh's house forever.",
+        "tag": "S+V+장소 Prep",
+        "tone": "blue"
+      }
+    ]
+  },
+  "john-1-1": {
+    "vocabIds": [
+      "word-logos",
+      "with-god"
+    ],
+    "grammarTags": [
+      {
+        "label": "완전 도치 (장소/시간 부사구)",
+        "tone": "rose"
+      },
+      {
+        "label": "정관사 the와 무관사 대조",
+        "tone": "amber"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "In the beginning was the Word,",
+        "role": "부사구 + 동사(was) + 주어 도치",
+        "tone": "rose"
+      },
+      {
+        "text": "and the Word was with God,",
+        "role": "관계·친밀함의 전치사 with",
+        "tone": "blue"
+      },
+      {
+        "text": "and the Word was God.",
+        "role": "보어 God (무관사: 신적 본질 강조)",
+        "tone": "amber"
+      }
+    ],
+    "grammarNote": "첫 절은 \"the Word was in the beginning\"의 주어와 동사 자리가 바뀐 완전 도치입니다. 창세기 1:1과 의도적으로 첫 구절(\"In the beginning\")을 맞추며 \"말씀(Word)\"의 선재성을 강조합니다.",
+    "chunks": [
+      {
+        "en": "In the beginning was the Word,",
+        "ko": "태초에 그 말씀이 계셨다,"
+      },
+      {
+        "en": "and the Word was with God,",
+        "ko": "그리고 그 말씀이 하나님과 함께 계셨고,"
+      },
+      {
+        "en": "and the Word was God.",
+        "ko": "그 말씀은 하나님이셨다."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "In the beginning",
+        "tag": "부사구(도치)",
+        "tone": "rose"
+      },
+      {
+        "en": "was the Word,",
+        "tag": "V+S 완전도치",
+        "tone": "green"
+      },
+      {
+        "en": "and the Word was with God,",
+        "tag": "관계 Prep with",
+        "tone": "blue"
+      },
+      {
+        "en": "and the Word was God.",
+        "tag": "무관사 보어 C",
+        "tone": "amber"
+      }
+    ]
+  },
+  "john-1-2": {
+    "vocabIds": [
+      "the-same"
+    ],
+    "grammarTags": [
+      {
+        "label": "고전 대명사 the same",
+        "tone": "amber"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "The same",
+        "role": "앞 대상을 가리키는 대명사 (바로 그분)",
+        "tone": "amber"
+      },
+      {
+        "text": "was in the beginning with God.",
+        "role": "시간 부사구 + 동반 전치사구",
+        "tone": "blue"
+      }
+    ],
+    "grammarNote": "\"The same\"을 \"똑같은 것\"이라고 해석하면 어색합니다. 고전 영어 및 성경 번역체에서는 바로 앞에서 언급한 사람/사물을 다시 가리키는 3인칭 대명사(\"바로 그분\", \"그는\")로 쓰입니다.",
+    "chunks": [
+      {
+        "en": "The same was",
+        "ko": "바로 그분은 계셨다"
+      },
+      {
+        "en": "in the beginning",
+        "ko": "태초에"
+      },
+      {
+        "en": "with God.",
+        "ko": "하나님과 함께."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "The same",
+        "tag": "S (고전 대명사)",
+        "tone": "amber"
+      },
+      {
+        "en": "was",
+        "tag": "V",
+        "tone": "rose"
+      },
+      {
+        "en": "in the beginning with God.",
+        "tag": "시간+동반 Prep",
+        "tone": "blue"
+      }
+    ]
+  },
+  "john-1-3": {
+    "vocabIds": [
+      "through"
+    ],
+    "grammarTags": [
+      {
+        "label": "과거 수동태 vs 현재완료 수동태",
+        "tone": "green"
+      },
+      {
+        "label": "관계대명사절 분리 수식",
+        "tone": "blue"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "were made through him.",
+        "role": "수동태 (창조의 통로/매개 through)",
+        "tone": "green"
+      },
+      {
+        "text": "nothing was made",
+        "role": "주어(nothing) + 과거 수동태",
+        "tone": "rose"
+      },
+      {
+        "text": "that has been made.",
+        "role": "nothing을 수식하는 현재완료 수동태 관계절",
+        "tone": "blue"
+      }
+    ],
+    "grammarNote": "관계대명사절 \"that has been made\"가 멀리 있는 선행사 \"nothing\"을 꾸며주는 분리 수식 구조입니다. 또한 과거 수동태(was made, 창조 시점)와 현재완료 수동태(has been made, 지금까지 존재하는 모든 피조물)의 시제 차이가 핵심입니다.",
+    "chunks": [
+      {
+        "en": "All things were made through him.",
+        "ko": "만물이 그분을 통해 만들어졌다."
+      },
+      {
+        "en": "Without him,",
+        "ko": "그분 없이는,"
+      },
+      {
+        "en": "nothing was made",
+        "ko": "아무것도 만들어지지 않았다"
+      },
+      {
+        "en": "that has been made.",
+        "ko": "지금까지 만들어진 것 중에는."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "All things were made",
+        "tag": "과거 수동태",
+        "tone": "green"
+      },
+      {
+        "en": "through him.",
+        "tag": "매개 Prep",
+        "tone": "amber"
+      },
+      {
+        "en": "Without him,",
+        "tag": "조건 Prep",
+        "tone": "blue"
+      },
+      {
+        "en": "nothing was made",
+        "tag": "S+과거 수동태",
+        "tone": "rose"
+      },
+      {
+        "en": "that has been made.",
+        "tag": "Rel 현재완료 수동",
+        "tone": "blue"
+      }
+    ]
+  },
+  "john-1-4": {
+    "vocabIds": [
+      "life"
+    ],
+    "grammarTags": [
+      {
+        "label": "장소 부사구 도치",
+        "tone": "rose"
+      },
+      {
+        "label": "관사 전환 (a/무관사 → the)",
+        "tone": "amber"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "In him was life,",
+        "role": "부사구 + was + 주어 도치",
+        "tone": "rose"
+      },
+      {
+        "text": "and the life was the light of men.",
+        "role": "앞의 life를 the life로 다시 받아 정의",
+        "tone": "amber"
+      }
+    ],
+    "grammarNote": "처음 언급할 때는 무관사 \"life(생명 그 자체)\"로 쓰고, 바로 다음 절에서 \"the life(그 생명은)\"라고 정관사를 붙여 앞의 생명을 명확히 지칭하는 영어의 정보 구조가 잘 드러납니다.",
+    "chunks": [
+      {
+        "en": "In him was life,",
+        "ko": "그분 안에 생명이 있었다,"
+      },
+      {
+        "en": "and the life was",
+        "ko": "그리고 그 생명은 ~였다"
+      },
+      {
+        "en": "the light of men.",
+        "ko": "사람들의 빛."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "In him",
+        "tag": "장소 부사구",
+        "tone": "rose"
+      },
+      {
+        "en": "was life,",
+        "tag": "V+S 도치 (무관사)",
+        "tone": "green"
+      },
+      {
+        "en": "and the life",
+        "tag": "정관사 전환 S",
+        "tone": "amber"
+      },
+      {
+        "en": "was the light of men.",
+        "tag": "V+C",
+        "tone": "blue"
+      }
+    ]
+  },
+  "john-1-5": {
+    "vocabIds": [
+      "overcome"
+    ],
+    "grammarTags": [
+      {
+        "label": "현재시제 vs 현재완료",
+        "tone": "green"
+      },
+      {
+        "label": "역접 느낌의 and",
+        "tone": "blue"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "The light shines",
+        "role": "단순 현재 (지금도 계속 비추는 빛)",
+        "tone": "green"
+      },
+      {
+        "text": "and the darkness hasn't overcome it.",
+        "role": "현재완료 부정 (지금까지도 이기지 못함)",
+        "tone": "blue"
+      }
+    ],
+    "grammarNote": "여기서 \"and\"는 단순 나열보다 한글 성경처럼 \"그러나/비취되\" 같은 약한 대조(역접)로 읽힙니다. \"overcome\"은 헬라어 원어의 중의성 때문에 번역본에 따라 \"이기다(overcome)\" 또는 \"이해하다/깨닫다(comprehend)\"로 갈립니다.",
+    "chunks": [
+      {
+        "en": "The light shines in the darkness,",
+        "ko": "그 빛이 어둠 속에서 계속 비춘다,"
+      },
+      {
+        "en": "and the darkness hasn't overcome it.",
+        "ko": "그러나 어둠은 그것을 이기지 못했다."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "The light shines",
+        "tag": "현재 S+V",
+        "tone": "green"
+      },
+      {
+        "en": "in the darkness,",
+        "tag": "장소 Prep",
+        "tone": "amber"
+      },
+      {
+        "en": "and",
+        "tag": "역접 의미 접속사",
+        "tone": "blue"
+      },
+      {
+        "en": "the darkness hasn't overcome it.",
+        "tag": "현재완료 부정",
+        "tone": "rose"
+      }
+    ]
+  },
+  "rom-8-1": {
+    "vocabIds": [
+      "condemnation",
+      "according-to",
+      "flesh"
+    ],
+    "grammarTags": [
+      {
+        "label": "not A but B 대조",
+        "tone": "rose"
+      },
+      {
+        "label": "주격 관계대명사 who",
+        "tone": "blue"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "There is therefore now no condemnation",
+        "role": "유도부사 + 결론 접속부사 therefore",
+        "tone": "green"
+      },
+      {
+        "text": "to those who are in Christ Jesus,",
+        "role": "선행사 those(~하는 사람들) + 관계절",
+        "tone": "blue"
+      },
+      {
+        "text": "who don't walk according to the flesh, but according to the Spirit.",
+        "role": "not A but B 병렬",
+        "tone": "rose"
+      }
+    ],
+    "grammarNote": "\"those who ~\"는 \"~하는 사람들\"이라는 성경 최다 빈출 표현입니다. \"walk\"는 실제로 걷는다는 뜻보다 \"삶의 방식을 따라 살다/행하다\"라는 관용적 동사로 쓰였습니다.",
+    "chunks": [
+      {
+        "en": "There is therefore now no condemnation",
+        "ko": "그러므로 이제 결코 정죄함이 없다"
+      },
+      {
+        "en": "to those who are in Christ Jesus,",
+        "ko": "그리스도 예수 안에 있는 사람들에게,"
+      },
+      {
+        "en": "who don't walk according to the flesh,",
+        "ko": "육신을 따라 행하지 않고,"
+      },
+      {
+        "en": "but according to the Spirit.",
+        "ko": "오직 영을 따라 행하는 이들에게."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "There is therefore now no condemnation",
+        "tag": "유도부사+결론",
+        "tone": "green"
+      },
+      {
+        "en": "to those who are in Christ Jesus,",
+        "tag": "Rel (~하는 자들)",
+        "tone": "blue"
+      },
+      {
+        "en": "who don't walk according to the flesh,",
+        "tag": "not A",
+        "tone": "rose"
+      },
+      {
+        "en": "but according to the Spirit.",
+        "tag": "but B 대조",
+        "tone": "amber"
+      }
+    ]
+  },
+  "rom-8-2": {
+    "vocabIds": [
+      "law",
+      "for-conj"
+    ],
+    "grammarTags": [
+      {
+        "label": "5형식 (make O free)",
+        "tone": "green"
+      },
+      {
+        "label": "전치사 from (분리/해방)",
+        "tone": "amber"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "For the law of the Spirit of life",
+        "role": "이유 접속사 For + 긴 주어(A of B of C)",
+        "tone": "blue"
+      },
+      {
+        "text": "made me free",
+        "role": "5형식 (목적어 + 형용사 보어)",
+        "tone": "green"
+      },
+      {
+        "text": "from the law of sin and of death.",
+        "role": "해방의 출발점 from",
+        "tone": "amber"
+      }
+    ],
+    "grammarNote": "주어가 \"of\"로 두 번 이어져 길어질 때는 뒤에서부터 묶어 읽으면 쉽습니다(\"그리스도 예수 안에 있는 생명의 성령의 법\"). \"make + 목적어 + free from ~\"은 \"~에서 자유롭게/해방시키다\"라는 5형식 구조입니다.",
+    "chunks": [
+      {
+        "en": "For the law of the Spirit of life in Christ Jesus",
+        "ko": "왜냐하면 그리스도 예수 안의 생명의 성령의 법이"
+      },
+      {
+        "en": "made me free",
+        "ko": "나를 자유롭게 해방했기 때문이다"
+      },
+      {
+        "en": "from the law of sin and of death.",
+        "ko": "죄와 사망의 법으로부터."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "For",
+        "tag": "이유 접속사",
+        "tone": "rose"
+      },
+      {
+        "en": "the law of the Spirit of life in Christ Jesus",
+        "tag": "긴 주어 S",
+        "tone": "blue"
+      },
+      {
+        "en": "made me free",
+        "tag": "5형식 V+O+C",
+        "tone": "green"
+      },
+      {
+        "en": "from the law of sin and of death.",
+        "tag": "분리 Prep from",
+        "tone": "amber"
+      }
+    ]
+  },
+  "rom-8-3": {
+    "vocabIds": [
+      "likeness",
+      "in-that"
+    ],
+    "grammarTags": [
+      {
+        "label": "관계대명사 what 목적어 도치",
+        "tone": "rose"
+      },
+      {
+        "label": "복합접속사 in that",
+        "tone": "blue"
+      },
+      {
+        "label": "능동 분사구문 sending",
+        "tone": "green"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "what the law couldn't do,",
+        "role": "목적어절 문두 강조 (율법이 할 수 없던 것)",
+        "tone": "rose"
+      },
+      {
+        "text": "in that it was weak through the flesh,",
+        "role": "복합접속사 (~라는 점에서)",
+        "tone": "blue"
+      },
+      {
+        "text": "God did, sending his own Son...",
+        "role": "주절 + 분사구문 (보내심으로써)",
+        "tone": "green"
+      }
+    ],
+    "grammarNote": "신약에서 가장 긴 문장 중 하나입니다! 먼저 핵심 뼈대만 추리면 \"God did what the law couldn't do\"입니다. \"in that\"은 \"~라는 점에서/때문에\", \"sending...\"은 방법을 나타내는 분사구문(~함으로써)으로 연결됩니다.",
+    "chunks": [
+      {
+        "en": "For what the law couldn't do,",
+        "ko": "왜냐하면 율법이 할 수 없었던 그것을,"
+      },
+      {
+        "en": "in that it was weak through the flesh,",
+        "ko": "육신 때문에 연약하다는 점에서,"
+      },
+      {
+        "en": "God did,",
+        "ko": "하나님께서 하셨다,"
+      },
+      {
+        "en": "sending his own Son in the likeness of sinful flesh and for sin,",
+        "ko": "죄를 위해 자기 아들을 죄 있는 육신의 모양으로 보내심으로써,"
+      },
+      {
+        "en": "he condemned sin in the flesh,",
+        "ko": "그분이 육신 안에서 죄를 정죄하셨다,"
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "For what the law couldn't do,",
+        "tag": "what 목적어절 도치",
+        "tone": "rose"
+      },
+      {
+        "en": "in that it was weak through the flesh,",
+        "tag": "복합접속사(~라는 점에서)",
+        "tone": "blue"
+      },
+      {
+        "en": "God did,",
+        "tag": "주절 S+V",
+        "tone": "green"
+      },
+      {
+        "en": "sending his own Son in the likeness of sinful flesh and for sin,",
+        "tag": "분사구문 (방법)",
+        "tone": "amber"
+      },
+      {
+        "en": "he condemned sin in the flesh,",
+        "tag": "S+V+O",
+        "tone": "green"
+      }
+    ]
+  },
+  "rom-8-4": {
+    "vocabIds": [
+      "ordinance",
+      "fulfilled"
+    ],
+    "grammarTags": [
+      {
+        "label": "목적절 (so) that ~ might",
+        "tone": "blue"
+      },
+      {
+        "label": "수동태 be fulfilled",
+        "tone": "green"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "that ... might be fulfilled",
+        "role": "목적 부사절 (~가 이루어지도록)",
+        "tone": "blue"
+      },
+      {
+        "text": "in us who don't walk...",
+        "role": "인칭대명사 us를 꾸미는 관계절",
+        "tone": "amber"
+      }
+    ],
+    "grammarNote": "성경에서 문장 중간에 나오는 \"that ~ might + 동사\"는 \"so that ~ might(~할 수 있도록 하기 위하여)\"의 축약형으로 목적을 나타냅니다. 앞 절(3절)의 주절 동사(condemned/did)에 이어지는 이유·목적입니다.",
+    "chunks": [
+      {
+        "en": "that the ordinance of the law might be fulfilled in us",
+        "ko": "율법의 의로운 요구가 우리 안에서 이루어지도록 하기 위해"
+      },
+      {
+        "en": "who don't walk according to the flesh,",
+        "ko": "육신을 따라 행하지 않고,"
+      },
+      {
+        "en": "but according to the Spirit.",
+        "ko": "영을 따라 행하는 (우리 안에서)."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "that the ordinance of the law",
+        "tag": "목적절 S",
+        "tone": "blue"
+      },
+      {
+        "en": "might be fulfilled",
+        "tag": "조동사 수동태",
+        "tone": "rose"
+      },
+      {
+        "en": "in us",
+        "tag": "Prep",
+        "tone": "green"
+      },
+      {
+        "en": "who don't walk according to the flesh, but according to the Spirit.",
+        "tag": "Rel (us 수식)",
+        "tone": "amber"
+      }
+    ]
+  },
+  "rom-8-5": {
+    "vocabIds": [
+      "set-minds-on"
+    ],
+    "grammarTags": [
+      {
+        "label": "동사 생략 (병렬 대구)",
+        "tone": "amber"
+      },
+      {
+        "label": "set A on B 숙어",
+        "tone": "green"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "set their minds on the things of the flesh,",
+        "role": "숙어 set one's mind on (~에 마음을 두다)",
+        "tone": "green"
+      },
+      {
+        "text": "but those who live according to the Spirit, [set their minds on] the things of the Spirit.",
+        "role": "중복 동사 생략",
+        "tone": "amber"
+      }
+    ],
+    "grammarNote": "콤마 뒤의 \"the things of the Spirit\" 앞에는 반복을 피하기 위해 \"set their minds on\"이 생략되어 있습니다. 영어 서신서는 이렇게 대칭 구조에서 동사를 깔끔하게 생략하는 경우가 많습니다.",
+    "chunks": [
+      {
+        "en": "For those who live according to the flesh",
+        "ko": "왜냐하면 육신을 따라 사는 사람들은"
+      },
+      {
+        "en": "set their minds on the things of the flesh,",
+        "ko": "육신의 일들에 마음을 두지만,"
+      },
+      {
+        "en": "but those who live according to the Spirit,",
+        "ko": "영을 따라 사는 사람들은"
+      },
+      {
+        "en": "the things of the Spirit.",
+        "ko": "영의 일들에 [마음을 둔다]."
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "For those who live according to the flesh",
+        "tag": "S (Rel 포함)",
+        "tone": "blue"
+      },
+      {
+        "en": "set their minds on the things of the flesh,",
+        "tag": "숙어 V+O",
+        "tone": "green"
+      },
+      {
+        "en": "but those who live according to the Spirit,",
+        "tag": "대조 S",
+        "tone": "amber"
+      },
+      {
+        "en": "the things of the Spirit.",
+        "tag": "동사 생략 O",
+        "tone": "rose"
+      }
+    ]
+  },
+  "rom-8-6": {
+    "vocabIds": [
+      "mind"
+    ],
+    "grammarTags": [
+      {
+        "label": "대조 병렬 구문",
+        "tone": "blue"
+      },
+      {
+        "label": "A is B (은유적 단정)",
+        "tone": "rose"
+      }
+    ],
+    "clauses": [
+      {
+        "text": "the mind of the flesh is death,",
+        "role": "추상명사 주어 + 단정적 보어",
+        "tone": "rose"
+      },
+      {
+        "text": "but the mind of the Spirit is life and peace;",
+        "role": "정확한 대칭 구조 (육신 vs 영)",
+        "tone": "blue"
+      }
+    ],
+    "grammarNote": "이 절은 \"~을 유발한다(leads to)\"라고 풀지 않고 \"is death / is life and peace\"라고 단정적으로 표현해 두 삶의 방향이 맺는 본질적 결말을 선명하게 대조합니다.",
+    "chunks": [
+      {
+        "en": "For the mind of the flesh is death,",
+        "ko": "왜냐하면 육신의 생각은 사망이고,"
+      },
+      {
+        "en": "but the mind of the Spirit is life and peace;",
+        "ko": "영의 생각은 생명과 평안이기 때문이다;"
+      }
+    ],
+    "grammarSegments": [
+      {
+        "en": "For the mind of the flesh",
+        "tag": "추상명사 S",
+        "tone": "blue"
+      },
+      {
+        "en": "is death,",
+        "tag": "V+C (단정)",
+        "tone": "rose"
+      },
+      {
+        "en": "but the mind of the Spirit",
+        "tag": "대조 S",
+        "tone": "green"
+      },
+      {
+        "en": "is life and peace;",
+        "tag": "V+C 병렬",
+        "tone": "amber"
+      }
+    ]
+  }
+}

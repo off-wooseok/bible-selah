@@ -1,0 +1,476 @@
+:root,
+    [data-theme="sepia"] {
+      --bg: #F5EFE4;
+      --bg-elevated: #FAF6EE;
+      --bg-subtle: #EDE4D4;
+      --bg-glass: rgba(245, 239, 228, 0.92);
+      --text: #2F261E;
+      --text-muted: #6C5D4C;
+      --text-soft: #8A7966;
+      --border: #DFD4C0;
+      --border-strong: #C9B99E;
+      --accent: #6B4F2C;
+      --accent-hover: #533C20;
+      --accent-soft: #E9DEC9;
+      --accent-text: #FAF6EE;
+      --vocab-bg: #EEDEB8;
+      --vocab-border: #B38A47;
+      --vocab-text: #4B3517;
+      --done-bg: #DFECDF;
+      --done-text: #2B5933;
+      --warn-bg: #F7E4DC;
+      --warn-text: #853823;
+      --shadow: 0 2px 14px rgba(58, 44, 28, 0.06);
+      --shadow-lg: 0 12px 32px rgba(47, 38, 30, 0.14);
+      /* Grammar clause highlight colors */
+      --g-blue-bg: rgba(59, 110, 156, 0.12);
+      --g-blue-text: #244F75;
+      --g-green-bg: rgba(58, 122, 82, 0.13);
+      --g-green-text: #215737;
+      --g-amber-bg: rgba(181, 120, 32, 0.14);
+      --g-amber-text: #754909;
+      --g-rose-bg: rgba(166, 72, 72, 0.12);
+      --g-rose-text: #7D2B2B;
+    }
+
+    [data-theme="light"] {
+      --bg: #F8F7F4;
+      --bg-elevated: #FFFFFF;
+      --bg-subtle: #F0EFEA;
+      --bg-glass: rgba(248, 247, 244, 0.92);
+      --text: #1F2421;
+      --text-muted: #555D58;
+      --text-soft: #78827C;
+      --border: #E4E2DC;
+      --border-strong: #CCCAC2;
+      --accent: #2F5D50;
+      --accent-hover: #23473D;
+      --accent-soft: #E2ECE8;
+      --accent-text: #FFFFFF;
+      --vocab-bg: #F5E8C7;
+      --vocab-border: #B58B37;
+      --vocab-text: #4F3A0F;
+      --done-bg: #E0EFE4;
+      --done-text: #225432;
+      --warn-bg: #FBEAE6;
+      --warn-text: #8A3320;
+      --shadow: 0 2px 12px rgba(24, 28, 25, 0.05);
+      --shadow-lg: 0 12px 32px rgba(24, 28, 25, 0.12);
+      --g-blue-bg: rgba(43, 108, 176, 0.10);
+      --g-blue-text: #1E4E8C;
+      --g-green-bg: rgba(47, 133, 90, 0.10);
+      --g-green-text: #1F5B3D;
+      --g-amber-bg: rgba(196, 128, 26, 0.12);
+      --g-amber-text: #7D4E06;
+      --g-rose-bg: rgba(184, 71, 71, 0.10);
+      --g-rose-text: #822727;
+    }
+
+    [data-theme="dark"] {
+      --bg: #15171A;
+      --bg-elevated: #1D2126;
+      --bg-subtle: #252A31;
+      --bg-glass: rgba(21, 23, 26, 0.92);
+      --text: #ECE9E2;
+      --text-muted: #A9A49B;
+      --text-soft: #7F7B73;
+      --border: #2C313A;
+      --border-strong: #3E4552;
+      --accent: #C8A97E;
+      --accent-hover: #D8BE99;
+      --accent-soft: #312B22;
+      --accent-text: #191612;
+      --vocab-bg: #3D3321;
+      --vocab-border: #C8A15A;
+      --vocab-text: #F2D8A3;
+      --done-bg: #203628;
+      --done-text: #96D4A6;
+      --warn-bg: #3D241F;
+      --warn-text: #F0A392;
+      --shadow: 0 2px 14px rgba(0, 0, 0, 0.28);
+      --shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.45);
+      --g-blue-bg: rgba(96, 165, 250, 0.16);
+      --g-blue-text: #9DC4FA;
+      --g-green-bg: rgba(74, 222, 128, 0.14);
+      --g-green-text: #93E6B0;
+      --g-amber-bg: rgba(251, 191, 36, 0.16);
+      --g-amber-text: #FCD577;
+      --g-rose-bg: rgba(248, 113, 113, 0.16);
+      --g-rose-text: #FAA7A7;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+      transition: background-color 0.2s ease, color 0.2s ease;
+      overflow-x: hidden;
+    }
+
+    .font-en {
+      font-family: 'Lora', Georgia, 'Times New Roman', serif;
+      letter-spacing: -0.005em;
+    }
+
+    .font-ko-serif {
+      font-family: 'Noto Serif KR', Georgia, serif;
+    }
+
+    .surface-card {
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+
+    .glass-bar {
+      background-color: var(--bg-glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-color: var(--border);
+    }
+
+    .vocab-word {
+      display: inline;
+      background-color: var(--vocab-bg);
+      color: var(--vocab-text);
+      border-bottom: 1.5px dashed var(--vocab-border);
+      border-radius: 4px;
+      padding: 0 3px;
+      cursor: pointer;
+      transition: transform 0.12s ease, filter 0.15s ease;
+      font-weight: 500;
+    }
+
+    .vocab-word:hover,
+    .vocab-word:focus-visible {
+      filter: brightness(0.95);
+      outline: none;
+    }
+
+    .vocab-word.is-saved {
+      border-bottom-style: solid;
+    }
+
+    .btn-primary {
+      background-color: var(--accent);
+      color: var(--accent-text);
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn-primary:hover {
+      background-color: var(--accent-hover);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.98);
+    }
+
+    .btn-subtle {
+      background-color: var(--bg-subtle);
+      color: var(--text);
+      border: 1px solid var(--border);
+      transition: background-color 0.15s ease;
+    }
+
+    .btn-subtle:hover {
+      filter: brightness(0.97);
+    }
+
+    .pill-active {
+      background-color: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+
+    .clause-blue { background-color: var(--g-blue-bg); color: var(--g-blue-text); }
+    .clause-green { background-color: var(--g-green-bg); color: var(--g-green-text); }
+    .clause-amber { background-color: var(--g-amber-bg); color: var(--g-amber-text); }
+    .clause-rose { background-color: var(--g-rose-bg); color: var(--g-rose-text); }
+
+    /* Bottom sheet slide up animation */
+    @keyframes slideUp {
+      from { transform: translateY(28px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .animate-sheet { animation: slideUp 0.22s ease-out forwards; }
+    .animate-fade { animation: fadeIn 0.18s ease-out forwards; }
+
+    /* 3D Flashcard Flip */
+    .perspective { perspective: 1200px; }
+    .flip-inner {
+      position: relative;
+      width: 100%;
+      min-height: 290px;
+      transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-style: preserve-3d;
+    }
+    .flip-inner.is-flipped {
+      transform: rotateY(180deg);
+    }
+    .flip-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+    .flip-back {
+      transform: rotateY(180deg);
+    }
+
+    /* Hide scrollbar on horizontal pill strips */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Custom range slider */
+    input[type="range"] {
+      accent-color: var(--accent);
+    }
+
+/* === Subtle Compact Study Mode Switcher (읽기 / 끊어읽기 / 문법 분석) === */
+.study-mode-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.study-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  transition: all 0.16s ease;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.study-mode-btn:hover {
+  color: var(--text);
+}
+
+.study-mode-btn.is-active {
+  background-color: var(--bg-elevated);
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+/* Soft, unobtrusive vocabulary underlines in Reading-first (clean) mode */
+.mode-clean .vocab-word {
+  background-color: transparent;
+  color: inherit;
+  font-weight: inherit;
+  border-bottom: 1.2px dotted color-mix(in srgb, var(--vocab-border) 55%, transparent);
+  padding: 0 1px;
+  border-radius: 2px;
+}
+
+.mode-clean .vocab-word:hover,
+.mode-clean .vocab-word:focus-visible {
+  background-color: var(--vocab-bg);
+  color: var(--vocab-text);
+  border-bottom-color: var(--vocab-border);
+}
+
+.mode-clean .vocab-word.is-saved {
+  border-bottom: 1.2px solid color-mix(in srgb, var(--vocab-border) 72%, transparent);
+}
+
+/* === Mode B: Chunk Reading Cards (끊어읽기형) === */
+.chunk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chunk-card {
+  border-radius: 14px;
+  padding: 10px 12px;
+  background-color: var(--bg-subtle);
+  border-left: 3px solid var(--accent);
+}
+
+.chunk-ko {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+/* === Mode C: Inline Grammar Segments (문법 분석형) === */
+.grammar-inline-wrap {
+  line-height: 2.15;
+}
+
+.g-seg {
+  display: inline;
+  padding: 2px 6px;
+  margin: 0 2px;
+  border-radius: 7px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.g-tag {
+  display: inline-block;
+  font-family: 'Noto Sans KR', sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 4px;
+  margin-left: 3px;
+  border-radius: 4px;
+  vertical-align: 1px;
+  background-color: rgba(255, 255, 255, 0.58);
+  color: inherit;
+}
+
+[data-theme="dark"] .g-tag {
+  background-color: rgba(0, 0, 0, 0.35);
+}
+
+/* Subtly tappable non-curated English words (invisible at rest) */
+.plain-word {
+  cursor: pointer;
+  border-radius: 3px;
+  transition: background-color 0.12s ease;
+}
+
+.plain-word:hover,
+.plain-word:active {
+  background-color: var(--accent-soft);
+}
+
+/* === Whisper-Light Compact Word Popover === */
+.vocab-popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background-color: rgba(0, 0, 0, 0.14);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px 16px 84px 16px;
+}
+
+.vocab-popover-card {
+  width: 100%;
+  max-width: 390px;
+  max-height: 70vh;
+  overflow-y: auto;
+  border-radius: 18px;
+  padding: 13px 15px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 10px 28px rgba(32, 24, 16, 0.16);
+  animation: popMini 0.16s ease-out forwards;
+}
+
+@keyframes popMini {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.vocab-popover-backdrop.is-hidden {
+  display: none;
+}
+
+/* === Continuous Bible Page Flow (읽기 mode) === */
+.clean-page-sheet {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 20px 20px 22px 20px;
+  box-shadow: var(--shadow);
+}
+
+.clean-verse-row {
+  padding: 9px 6px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.clean-verse-row:hover {
+  background-color: color-mix(in srgb, var(--bg-subtle) 55%, transparent);
+}
+
+.clean-verse-row.is-focused {
+  background-color: color-mix(in srgb, var(--accent-soft) 50%, transparent);
+}
+
+.verse-sup {
+  display: inline;
+  font-family: 'Noto Sans KR', sans-serif;
+  font-size: 0.68em;
+  font-weight: 700;
+  color: var(--accent);
+  opacity: 0.78;
+  vertical-align: super;
+  margin-right: 4px;
+  user-select: none;
+}
+
+.clean-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+/* === 3-Step Progressive Popover Indicator === */
+.step-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--border-strong);
+  transition: background-color 0.16s ease, transform 0.16s ease;
+}
+
+.step-dot.is-on {
+  background-color: var(--accent);
+  transform: scale(1.15);
+}
+
+.step-pill {
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background-color: transparent;
+  transition: all 0.14s ease;
+  cursor: pointer;
+}
+
+.step-pill.is-active {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}

@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="sepia">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>Bible Selah · 한영 성경 읽기 &amp; 영문법</title>
+  <meta name="theme-color" content="#F5EFE4" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Bible Selah" />
+  <meta name="description" content="Bible Selah — 한영 병행 성경 읽기, 어휘 뉘앙스 해설, 문법 노트, 단어 복습 퀴즈를 지원하는 모바일 최적화 성경 학습 웹 앱" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236B4F2C'/%3E%3Cpath d='M20 18h10c3 0 5 2 5 5v25c-1.5-1.5-3.5-2-6-2H20V18zm24 0H34c-3 0-5 2-5 5v25c1.5-1.5 3.5-2 6-2h9V18z' fill='%23FAF6EE'/%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- Sticky Top App Bar -->
+  <header class="sticky top-0 z-30 border-b glass-bar">
+    <div class="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3">
+      <div class="flex min-w-0 items-center gap-2.5">
+        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl" style="background-color: var(--accent-soft); color: var(--accent);">
+          <i data-lucide="book-open" class="h-4 w-4"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="truncate text-[15px] font-bold leading-tight">Bible Selah</h1>
+          <p id="header-subtitle" class="truncate text-[11px]" style="color: var(--text-muted);">데이터 불러오는 중...</p>
+        </div>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-1.5">
+        <!-- 66-Book Catalog Button -->
+        <button id="btn-open-books" type="button" title="성경 66권 목차"
+          class="flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition-colors"
+          style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text);">
+          <i data-lucide="library" class="h-3.5 w-3.5"></i>
+          <span>통독</span>
+        </button>
+        <!-- Quick Theme Cycle Button -->
+        <button id="btn-theme-cycle" type="button" title="테마 변경 (세피아/라이트/다크)"
+          class="flex h-9 w-9 items-center justify-center rounded-xl border transition-colors"
+          style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text);">
+          <i data-lucide="sun-moon" class="h-4 w-4"></i>
+        </button>
+        <!-- Settings Button -->
+        <button id="btn-open-settings" type="button" title="보기 설정 및 데이터 백업"
+          class="flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition-colors"
+          style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text);">
+          <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i>
+          <span class="hidden sm:inline">설정</span>
+        </button>
+      </div>
+    </div>
+    <!-- Subtle Overall Reading Progress Bar -->
+    <div class="h-[2px] w-full" style="background-color: var(--border);">
+      <div id="top-progress-bar" class="h-full transition-all duration-300" style="width: 0%; background-color: var(--accent);"></div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="mx-auto max-w-3xl px-4 pb-28 pt-4">
+
+    <!-- Loading / Error Banner -->
+    <div id="app-status-banner" class="hidden surface-card mb-4 rounded-2xl p-4 text-xs leading-relaxed"></div>
+
+    <!-- TAB 1: READING VIEW (읽기) -->
+    <section id="tab-read" class="space-y-4">
+      <!-- Quick Book & Chapter Navigator (66 Books · 1,189 Chapters) -->
+      <div class="surface-card flex flex-wrap items-center justify-between gap-2 rounded-2xl p-2.5">
+        <div class="flex min-w-0 items-center gap-1.5">
+          <button id="btn-pick-book" type="button" class="flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors"
+            style="background-color: var(--accent); color: var(--accent-text);">
+            <span id="nav-book-label">창세기</span>
+            <i data-lucide="chevron-down" class="h-3.5 w-3.5"></i>
+          </button>
+          <select id="nav-chapter-select" aria-label="장 선택"
+            class="rounded-xl border px-2.5 py-1.5 text-xs font-semibold outline-none"
+            style="background-color: var(--bg-elevated); border-color: var(--border); color: var(--text);">
+            <option value="1">1장</option>
+          </select>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          <button id="btn-prev-chapter" type="button" class="btn-subtle flex items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold">
+            <i data-lucide="chevron-left" class="h-3.5 w-3.5"></i>
+            <span>이전</span>
+          </button>
+          <button id="btn-next-chapter" type="button" class="btn-subtle flex items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold">
+            <span>다음</span>
+            <i data-lucide="chevron-right" class="h-3.5 w-3.5"></i>
+          </button>
+        </div>
+      </div>
+      <!-- Quick Jump Chips for Curated Study Chapters -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar text-[11px]">
+        <span class="shrink-0 font-semibold" style="color: var(--text-soft);">학습 추천:</span>
+        <button type="button" data-quick-jump="genesis:1" class="shrink-0 rounded-full border px-2.5 py-1 font-medium" style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text);">창세기 1장</button>
+        <button type="button" data-quick-jump="psalms:23" class="shrink-0 rounded-full border px-2.5 py-1 font-medium" style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text);">시편 23편</button>
+        <button type="button" data-quick-jump="john:1" class="shrink-0 rounded-full border px-2.5 py-1 font-medium" style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text);">요한복음 1장</button>
+        <button type="button" data-quick-jump="romans:8" class="shrink-0 rounded-full border px-2.5 py-1 font-medium" style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text);">로마서 8장</button>
+      </div>
+
+      <!-- Subtle Compact Study Mode Switcher (읽기 기본) -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <div class="study-mode-wrap" role="tablist" aria-label="성경 읽기 학습 모드">
+          <button type="button" data-study-mode="clean" class="study-mode-btn is-active" role="tab">읽기</button>
+          <button type="button" data-study-mode="chunk" class="study-mode-btn" role="tab">끊어읽기</button>
+          <button type="button" data-study-mode="grammar" class="study-mode-btn" role="tab">문법 분석</button>
+        </div>
+        <span class="text-[11px]" style="color: var(--text-soft);">단어 클릭 · 문법 노트는 필요할 때만</span>
+      </div>
+
+      <!-- Reading Toolbar (Layout Mode & Font Size) -->
+      <div class="surface-card flex flex-wrap items-center justify-between gap-2 rounded-2xl p-3">
+        <div class="flex items-center gap-1 rounded-xl p-1" style="background-color: var(--bg-subtle);" role="group" aria-label="보기 모드">
+          <button type="button" data-layout="stacked" class="layout-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all">상하</button>
+          <button type="button" data-layout="side" class="layout-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all">좌우</button>
+          <button type="button" data-layout="en" class="layout-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all">영어</button>
+          <button type="button" data-layout="ko" class="layout-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all">한글</button>
+        </div>
+
+        <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted);">
+          <button id="btn-font-dec" type="button" class="flex h-7 w-7 items-center justify-center rounded-lg border font-semibold" style="border-color: var(--border); background-color: var(--bg-elevated);" title="글자 작게">가-</button>
+          <span id="font-size-label" class="w-8 text-center font-medium tabular-nums">17px</span>
+          <button id="btn-font-inc" type="button" class="flex h-7 w-7 items-center justify-center rounded-lg border font-semibold" style="border-color: var(--border); background-color: var(--bg-elevated);" title="글자 크게">가+</button>
+        </div>
+      </div>
+
+      <!-- Active Passage Header Card -->
+      <div id="passage-header" class="flex flex-wrap items-end justify-between gap-2 px-1">
+        <div>
+          <button id="btn-meta-translation" type="button" class="text-left text-[11px] font-medium tracking-wider underline decoration-dotted underline-offset-2" style="color: var(--text-soft);">WEB · 개역한글판</button>
+          <h2 id="passage-title" class="font-ko-serif text-xl font-bold leading-snug"></h2>
+          <p id="passage-focus" class="mt-0.5 text-xs" style="color: var(--text-muted);"></p>
+        </div>
+        <div class="text-right">
+          <div id="passage-progress-text" class="text-xs font-semibold tabular-nums" style="color: var(--accent);">0/0 절 완료</div>
+          <div class="mt-1 flex items-center gap-1.5">
+            <label class="flex cursor-pointer items-center gap-1.5 text-[11px]" style="color: var(--text-muted);">
+              <input id="toggle-vocab-highlights" type="checkbox" class="h-3.5 w-3.5 rounded" style="accent-color: var(--accent);" checked />
+              <span>단어 표시</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+
+
+      <!-- Verse Cards List -->
+      <div id="verses-container" class="space-y-3.5"></div>
+      <!-- Single subtle chapter completion toggle at the bottom of the passage -->
+      <div id="passage-complete-footer" class="flex justify-center pt-1"></div>
+    </section>
+
+    <!-- TAB 2: VOCABULARY (단어장) -->
+    <section id="tab-vocab" class="hidden space-y-4">
+      <div class="flex flex-wrap items-end justify-between gap-2 px-1">
+        <div>
+          <h2 class="font-ko-serif text-xl font-bold">단어장</h2>
+          <p class="mt-0.5 text-xs" style="color: var(--text-muted);">성경에서 헷갈리기 쉬운 핵심 어휘와 내 저장 단어</p>
+        </div>
+        <span id="vocab-count-badge" class="rounded-full px-2.5 py-1 text-xs font-semibold" style="background-color: var(--accent-soft); color: var(--accent);">0개 저장됨</span>
+      </div>
+
+      <div class="surface-card space-y-3 rounded-2xl p-3">
+        <div class="flex items-center gap-2">
+          <button type="button" data-vocab-filter="saved" class="vocab-filter-btn flex-1 rounded-xl border py-2 text-xs font-semibold transition-colors">내 단어장</button>
+          <button type="button" data-vocab-filter="all" class="vocab-filter-btn flex-1 rounded-xl border py-2 text-xs font-semibold transition-colors">전체 성경 단어</button>
+          <button type="button" data-vocab-filter="review" class="vocab-filter-btn flex-1 rounded-xl border py-2 text-xs font-semibold transition-colors">다시 볼 단어</button>
+        </div>
+        <div class="relative">
+          <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" style="color: var(--text-soft);"></i>
+          <input id="vocab-search" type="search" placeholder="영어 단어, 뜻, 구절로 검색..."
+            class="w-full rounded-xl border py-2 pl-9 pr-3 text-sm outline-none focus:ring-2"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);" />
+        </div>
+      </div>
+
+      <div id="vocab-list" class="space-y-3"></div>
+    </section>
+
+    <!-- TAB 3: REVIEW QUIZ / FLASHCARDS (복습) -->
+    <section id="tab-review" class="hidden space-y-4">
+      <div class="flex flex-wrap items-end justify-between gap-2 px-1">
+        <div>
+          <h2 class="font-ko-serif text-xl font-bold">단어 복습</h2>
+          <p class="mt-0.5 text-xs" style="color: var(--text-muted);">플래시카드와 4지선다 퀴즈로 성경 어휘를 익혀보세요</p>
+        </div>
+        <div id="mastery-summary" class="text-xs font-semibold" style="color: var(--accent);"></div>
+      </div>
+
+      <div class="surface-card flex flex-wrap items-center justify-between gap-2 rounded-2xl p-3">
+        <div class="flex items-center gap-1 rounded-xl p-1" style="background-color: var(--bg-subtle);">
+          <button type="button" data-review-mode="flashcard" class="review-mode-btn rounded-lg px-3 py-1.5 text-xs font-semibold">플래시카드</button>
+          <button type="button" data-review-mode="quiz" class="review-mode-btn rounded-lg px-3 py-1.5 text-xs font-semibold">객관식 퀴즈</button>
+        </div>
+        <select id="review-source" class="rounded-xl border px-3 py-1.5 text-xs font-medium outline-none"
+          style="background-color: var(--bg-elevated); border-color: var(--border); color: var(--text);">
+          <option value="all">전체 핵심 단어</option>
+          <option value="saved">내 단어장만</option>
+          <option value="review">다시 보기 표시만</option>
+        </select>
+      </div>
+
+      <div id="flashcard-area" class="space-y-4"></div>
+      <div id="quiz-area" class="hidden space-y-4"></div>
+    </section>
+
+    <!-- TAB 4: CUSTOM PASSAGE INPUT (추가) -->
+    <section id="tab-add" class="hidden space-y-4">
+      <div class="px-1">
+        <h2 class="font-ko-serif text-xl font-bold">내 구절 직접 추가</h2>
+        <p class="mt-0.5 text-xs" style="color: var(--text-muted);">직접 읽고 있는 영어·한글 구절과 문법 메모를 나만의 라이브러리에 저장합니다.</p>
+      </div>
+
+      <form id="custom-verse-form" class="surface-card space-y-3.5 rounded-2xl p-4">
+        <div>
+          <label class="mb-1 block text-xs font-semibold" for="custom-ref">성경 장절 (필수)</label>
+          <input id="custom-ref" type="text" required placeholder="예: 로마서 12:2 / Romans 12:2"
+            class="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-semibold" for="custom-en">영어 본문 (필수)</label>
+          <textarea id="custom-en" rows="3" required placeholder="Don't be conformed to this world, but be transformed by the renewing of your mind..."
+            class="font-en w-full rounded-xl border px-3 py-2 text-sm outline-none"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);"></textarea>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-semibold" for="custom-ko">한글 본문 (필수)</label>
+          <textarea id="custom-ko" rows="3" required placeholder="너희는 이 세대를 본받지 말고 오직 마음을 새롭게 함으로 변화를 받아..."
+            class="font-ko-serif w-full rounded-xl border px-3 py-2 text-sm outline-none"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);"></textarea>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-semibold" for="custom-chunks">끊어읽기 청크 (선택 · 한 줄에 하나씩 <code>영어 | 한글 직역</code>)</label>
+          <textarea id="custom-chunks" rows="3" placeholder="Don't be conformed to this world, | 이 세대를 본받지 말고,&#10;but be transformed by the renewing of your mind | 오직 마음을 새롭게 함으로 변화를 받아"
+            class="w-full rounded-xl border px-3 py-2 text-xs leading-relaxed outline-none"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);"></textarea>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-semibold" for="custom-grammar">문법 포인트 메모 (선택)</label>
+          <textarea id="custom-grammar" rows="2" placeholder="예: be conformed (수동태, ~에 동화되다) vs be transformed (근본적으로 변화되다)"
+            class="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);"></textarea>
+        </div>
+        <div class="flex items-center gap-2 pt-1">
+          <button type="submit" class="btn-primary flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold">
+            <i data-lucide="plus-circle" class="h-4 w-4"></i>
+            <span>내 구절로 저장</span>
+          </button>
+          <button id="btn-fill-sample" type="button" class="btn-subtle rounded-xl px-3.5 py-2.5 text-xs font-medium">
+            예시 채우기
+          </button>
+        </div>
+      </form>
+
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between px-1">
+          <h3 class="text-sm font-bold">저장한 커스텀 구절</h3>
+          <span id="custom-count" class="text-xs" style="color: var(--text-muted);">0개</span>
+        </div>
+        <div id="custom-list" class="space-y-2.5"></div>
+      </div>
+
+      <div class="surface-card space-y-3 rounded-2xl p-4">
+        <div class="flex items-center gap-2">
+          <i data-lucide="database" class="h-4 w-4" style="color: var(--accent);"></i>
+          <h3 class="text-sm font-bold">학습 데이터 백업 · 복원 (JSON)</h3>
+        </div>
+        <p class="text-xs leading-relaxed" style="color: var(--text-muted);">
+          저장한 단어, 절별 메모, 북마크, 학습 완료 표시, 직접 추가한 구절은 이 브라우저에 자동 저장됩니다. JSON 파일로 내보내어 안전하게 보관할 수 있습니다.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-export-inline" type="button" class="btn-subtle flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold">
+            <i data-lucide="download" class="h-3.5 w-3.5"></i>
+            <span>JSON 내보내기</span>
+          </button>
+          <label class="btn-subtle flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold">
+            <i data-lucide="upload" class="h-3.5 w-3.5"></i>
+            <span>JSON 가져오기</span>
+            <input id="input-import-inline" type="file" accept="application/json,.json" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Fixed Bottom Tab Bar -->
+  <nav class="fixed bottom-0 left-0 right-0 z-30 border-t glass-bar" aria-label="하단 메뉴">
+    <div class="mx-auto grid max-w-3xl grid-cols-4 px-2 py-1.5">
+      <button type="button" data-tab="read" class="nav-tab flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition-colors">
+        <i data-lucide="book-open-text" class="h-5 w-5"></i>
+        <span>읽기</span>
+      </button>
+      <button type="button" data-tab="vocab" class="nav-tab flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition-colors">
+        <i data-lucide="bookmark-check" class="h-5 w-5"></i>
+        <span>단어장</span>
+      </button>
+      <button type="button" data-tab="review" class="nav-tab flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition-colors">
+        <i data-lucide="layers" class="h-5 w-5"></i>
+        <span>복습</span>
+      </button>
+      <button type="button" data-tab="add" class="nav-tab flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition-colors">
+        <i data-lucide="pen-line" class="h-5 w-5"></i>
+        <span>추가</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- 66-Book Catalog Modal -->
+  <div id="books-modal" class="fixed inset-0 z-50 hidden items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="books-modal-title">
+    <div class="surface-card animate-sheet flex max-h-[85vh] w-full max-w-xl flex-col rounded-t-3xl p-5 sm:rounded-3xl" style="box-shadow: var(--shadow-lg);">
+      <div class="mx-auto mb-3 h-1 w-10 rounded-full sm:hidden" style="background-color: var(--border-strong);"></div>
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 id="books-modal-title" class="text-base font-bold">성경 66권 통독 체크</h3>
+          <p id="books-modal-sub" class="text-xs" style="color: var(--text-muted);">장별 · 권별 읽기 기록 자동 저장</p>
+        </div>
+        <button id="btn-close-books" type="button" class="flex h-8 w-8 items-center justify-center rounded-full" style="background-color: var(--bg-subtle);" aria-label="닫기">
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+      <!-- Overall 통독 Progress Summary -->
+      <div class="mt-3 rounded-2xl p-3" style="background-color: var(--bg-subtle);">
+        <div class="flex items-baseline justify-between gap-2 text-xs">
+          <span class="font-bold" style="color: var(--text);">전체 통독 <span id="tongdok-chapters-text" class="tabular-nums" style="color: var(--accent);">0 / 1,189장</span></span>
+          <span id="tongdok-pct-text" class="font-bold tabular-nums" style="color: var(--accent);">0%</span>
+        </div>
+        <div class="mt-1.5 h-2 w-full overflow-hidden rounded-full" style="background-color: var(--border);">
+          <div id="tongdok-progress-bar" class="h-full rounded-full transition-all duration-300" style="width: 0%; background-color: var(--accent);"></div>
+        </div>
+        <div class="mt-1.5 flex items-center justify-between text-[11px]" style="color: var(--text-muted);">
+          <span id="tongdok-books-text" class="tabular-nums">완료한 책 0 / 66권</span>
+          <span id="tongdok-split-text" class="tabular-nums">구약 0장 · 신약 0장</span>
+        </div>
+      </div>
+      <!-- Chapter Checker Sub-panel (shown when a book is expanded) -->
+      <div id="book-chapters-drawer" class="mt-3 hidden rounded-2xl border p-3" style="border-color: var(--border); background-color: var(--bg);">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h4 id="bcd-title" class="text-sm font-bold"></h4>
+            <p id="bcd-sub" class="text-[11px]" style="color: var(--text-muted);"></p>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <button id="bcd-open-read" type="button" class="btn-primary hidden rounded-lg px-2.5 py-1 text-[11px] font-semibold">본문 열기</button>
+            <button id="bcd-toggle-all" type="button" class="btn-subtle rounded-lg px-2.5 py-1 text-[11px] font-semibold">전체 선택</button>
+            <button id="bcd-close" type="button" class="flex h-6 w-6 items-center justify-center rounded-full" style="background-color: var(--bg-subtle);" aria-label="닫기">
+              <i data-lucide="x" class="h-3 w-3"></i>
+            </button>
+          </div>
+        </div>
+        <div id="bcd-grid" class="grid max-h-40 grid-cols-6 gap-1.5 overflow-y-auto sm:grid-cols-8"></div>
+      </div>
+      <!-- Tabs -->
+      <div class="mt-3 flex gap-1 rounded-xl p-1" style="background-color: var(--bg-subtle);">
+        <button type="button" data-book-tab="all" class="book-tab-btn flex-1 rounded-lg py-1.5 text-xs font-semibold">전체 66권</button>
+        <button type="button" data-book-tab="OT" class="book-tab-btn flex-1 rounded-lg py-1.5 text-xs font-semibold">구약 39</button>
+        <button type="button" data-book-tab="NT" class="book-tab-btn flex-1 rounded-lg py-1.5 text-xs font-semibold">신약 27</button>
+        <button type="button" data-book-tab="loaded" class="book-tab-btn flex-1 rounded-lg py-1.5 text-xs font-semibold">학습 본문</button>
+      </div>
+      <div id="books-catalog-list" class="mt-3 grid grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3"></div>
+    </div>
+  </div>
+
+  <!-- Whisper-Light 3-Step Progressive Word Popover -->
+  <div id="vocab-modal" class="vocab-popover-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="vm-word">
+    <div id="vm-card" class="vocab-popover-card">
+      <!-- Top Row: Word + Step Dots + Close -->
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-baseline gap-1.5">
+            <h3 id="vm-word" class="font-en text-[18px] font-semibold leading-tight"></h3>
+            <span id="vm-pron-short" class="text-[11px]" style="color: var(--text-soft);"></span>
+          </div>
+          <!-- Step 1: Curated 1-line meaning -->
+          <p id="vm-meaning-line" class="mt-1 text-[14px] font-bold leading-snug"></p>
+        </div>
+        <div class="flex shrink-0 items-center gap-2 pt-0.5">
+          <!-- Subtle step indicator dots (●○○ / ●●○ / ●●●) -->
+          <button id="btn-step-advance" type="button" class="step-dots" title="탭하여 다음 단계 보기" aria-label="단계 전환">
+            <span id="sdot-1" class="step-dot is-on"></span>
+            <span id="sdot-2" class="step-dot"></span>
+            <span id="sdot-3" class="step-dot"></span>
+          </button>
+          <button id="btn-close-vocab" type="button" class="flex h-6 w-6 items-center justify-center rounded-full" style="background-color: var(--bg-subtle); color: var(--text-soft);" aria-label="닫기">
+            <i data-lucide="x" class="h-3.5 w-3.5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Compact Control Strip (Step 1 bookmark / dictionary + step selector) -->
+      <div class="mt-2.5 flex items-center justify-between gap-2">
+        <div id="vm-left-actions" class="flex items-center gap-1.5">
+          <button id="btn-toggle-save-vocab" type="button" class="btn-subtle flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold">
+            <i data-lucide="bookmark-plus" class="h-3.5 w-3.5"></i>
+            <span>단어장</span>
+          </button>
+          <div id="vm-dict-links" class="hidden items-center gap-1">
+            <a id="vm-link-naver" href="#" target="_blank" rel="noopener noreferrer" class="btn-subtle rounded-lg px-2 py-1 text-[11px] font-semibold">네이버</a>
+            <a id="vm-link-google" href="#" target="_blank" rel="noopener noreferrer" class="btn-subtle rounded-lg px-2 py-1 text-[11px] font-semibold">Google</a>
+          </div>
+        </div>
+        <div class="flex items-center gap-0.5 rounded-lg p-0.5" style="background-color: var(--bg-subtle);">
+          <button type="button" data-pop-step="1" class="step-pill is-active">단어</button>
+          <button type="button" data-pop-step="2" class="step-pill">문장</button>
+          <button type="button" data-pop-step="3" class="step-pill">자세히</button>
+        </div>
+      </div>
+
+      <!-- STEP 2: Full Sentence Korean Translation & 1-line Grammar Summary -->
+      <div id="vm-step-2" class="mt-2.5 hidden space-y-2 border-t pt-2.5 text-xs" style="border-color: var(--border);">
+        <div>
+          <p class="text-[10px] font-semibold" style="color: var(--text-soft);">전체 문장 해석 <span id="vm-verse-ref" class="ml-1 font-normal"></span></p>
+          <p id="vm-verse-ko" class="font-ko-serif mt-0.5 text-[13px] leading-relaxed" style="color: var(--text);"></p>
+        </div>
+        <div id="vm-grammar-brief-wrap" class="flex flex-wrap items-center gap-1"></div>
+        <p id="vm-grammar-brief" class="text-[11.5px] leading-relaxed" style="color: var(--text-muted);"></p>
+      </div>
+
+      <!-- STEP 3: Full Detailed Breakdown (Nuance + Example + Clauses / Custom Input) -->
+      <div id="vm-step-3" class="mt-2.5 hidden space-y-2.5 border-t pt-2.5 text-xs" style="border-color: var(--border);">
+        <!-- Curated detail -->
+        <div id="vm-curated-details" class="space-y-2">
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]" style="color: var(--text-muted);">
+            <span id="vm-pos" class="rounded-full px-2 py-0.5 font-semibold" style="background-color: var(--accent-soft); color: var(--accent);"></span>
+            <span id="vm-ref"></span>
+          </div>
+          <div class="rounded-xl p-2.5" style="background-color: var(--warn-bg); color: var(--warn-text);">
+            <p class="font-bold">왜 헷갈릴까요?</p>
+            <p id="vm-confusing" class="mt-0.5 leading-relaxed"></p>
+          </div>
+          <div id="vm-example-box" class="rounded-xl border p-2.5" style="border-color: var(--border);">
+            <p id="vm-example-en" class="font-en text-[13px] leading-relaxed"></p>
+            <p id="vm-example-ko" class="mt-0.5 text-[11px]" style="color: var(--text-muted);"></p>
+          </div>
+          <div id="vm-clauses-box" class="grid grid-cols-1 gap-1.5"></div>
+          <div class="flex items-center justify-between pt-0.5">
+            <a id="vm-curated-naver" href="#" target="_blank" rel="noopener noreferrer" class="text-[11px] font-medium underline opacity-80" style="color: var(--text-muted);">네이버 사전에서 더 보기</a>
+            <button id="btn-mark-review-vocab" type="button" class="btn-subtle rounded-lg px-2.5 py-1 text-[11px] font-semibold">다시 보기 표시</button>
+          </div>
+        </div>
+
+        <!-- Non-curated quick add form -->
+        <form id="vm-custom-form" class="hidden space-y-2">
+          <p class="text-[11px] font-semibold" style="color: var(--accent);">+ 내 단어장에 직접 추가</p>
+          <input id="vm-custom-meaning" type="text" required placeholder="한국어 뜻 입력 (예: 창조하다)"
+            class="w-full rounded-xl border px-3 py-1.5 text-xs outline-none"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);" />
+          <input id="vm-custom-note" type="text" placeholder="간단 메모 (선택)"
+            class="w-full rounded-xl border px-3 py-1.5 text-xs outline-none"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);" />
+          <button type="submit" class="btn-primary w-full rounded-xl py-2 text-xs font-semibold">내 단어장에 저장</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings & Data Modal -->
+  <div id="settings-modal" class="fixed inset-0 z-50 hidden items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="surface-card animate-sheet max-h-[88vh] w-full max-w-md overflow-y-auto rounded-t-3xl p-5 sm:rounded-3xl" style="box-shadow: var(--shadow-lg);">
+      <div class="mx-auto mb-3 h-1 w-10 rounded-full sm:hidden" style="background-color: var(--border-strong);"></div>
+      <div class="flex items-center justify-between">
+        <h3 id="settings-title" class="text-base font-bold">보기 설정 및 데이터 관리</h3>
+        <button id="btn-close-settings" type="button" class="flex h-8 w-8 items-center justify-center rounded-full" style="background-color: var(--bg-subtle);" aria-label="닫기">
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+
+      <div class="mt-4 space-y-5">
+        <div>
+          <p class="mb-2 text-xs font-semibold" style="color: var(--text-muted);">읽기 테마</p>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-theme-choice="light" class="theme-choice-btn flex flex-col items-center gap-1 rounded-xl border py-2.5 text-xs font-semibold">
+              <span class="h-5 w-5 rounded-full border border-neutral-300 bg-[#F8F7F4]"></span>
+              <span>라이트</span>
+            </button>
+            <button type="button" data-theme-choice="sepia" class="theme-choice-btn flex flex-col items-center gap-1 rounded-xl border py-2.5 text-xs font-semibold">
+              <span class="h-5 w-5 rounded-full border border-[#C9B99E] bg-[#F5EFE4]"></span>
+              <span>세피아</span>
+            </button>
+            <button type="button" data-theme-choice="dark" class="theme-choice-btn flex flex-col items-center gap-1 rounded-xl border py-2.5 text-xs font-semibold">
+              <span class="h-5 w-5 rounded-full border border-neutral-600 bg-[#15171A]"></span>
+              <span>다크</span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="mb-1.5 flex items-center justify-between">
+            <span class="text-xs font-semibold" style="color: var(--text-muted);">본문 글자 크기</span>
+            <span id="settings-font-val" class="text-xs font-bold tabular-nums" style="color: var(--accent);">17px</span>
+          </div>
+          <input id="settings-font-range" type="range" min="14" max="24" step="1" value="17" class="w-full" />
+        </div>
+
+        <div>
+          <p class="mb-2 text-xs font-semibold" style="color: var(--text-muted);">기본 읽기 레이아웃</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-layout-modal="stacked" class="layout-modal-btn rounded-xl border py-2 text-xs font-semibold">상하 병행 (모바일 추천)</button>
+            <button type="button" data-layout-modal="side" class="layout-modal-btn rounded-xl border py-2 text-xs font-semibold">좌우 병행</button>
+            <button type="button" data-layout-modal="en" class="layout-modal-btn rounded-xl border py-2 text-xs font-semibold">영어만 읽기</button>
+            <button type="button" data-layout-modal="ko" class="layout-modal-btn rounded-xl border py-2 text-xs font-semibold">한글만 읽기</button>
+          </div>
+        </div>
+
+        <!-- Translation Selector & BYOT Local JSON (IndexedDB, Korean & English) -->
+        <div class="space-y-3 border-t pt-4" style="border-color: var(--border);">
+          <div>
+            <p class="text-xs font-semibold" style="color: var(--text-muted);">번역본 선택 및 로컬 불러오기 (BYOT)</p>
+            <p class="mt-0.5 text-[10.5px]" style="color: var(--text-soft);">불러온 파일은 이 기기 브라우저(IndexedDB)에만 저장되며 외부로 전송되지 않습니다.</p>
+          </div>
+
+          <!-- Korean Translations -->
+          <div class="space-y-1.5">
+            <p class="text-[11px] font-bold" style="color: var(--accent);">한글 번역본</p>
+            <button type="button" id="btn-trans-krv"
+              class="flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition-colors">
+              <div>
+                <div class="font-bold">개역한글판 <span class="font-normal opacity-75">(기본)</span></div>
+                <div class="text-[10px]" style="color: var(--text-muted);">저작권 만료 · 66권 전체 탑재</div>
+              </div>
+              <span id="badge-trans-krv" class="rounded-full px-2 py-0.5 text-[10px] font-semibold">사용 중</span>
+            </button>
+
+            <!-- Dedicated 새번역 (BYOT Local Only) -->
+            <div class="rounded-xl border p-2.5 text-xs" style="border-color: var(--border); background-color: var(--bg-subtle);">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 font-bold">
+                  <i data-lucide="lock" class="h-3.5 w-3.5" style="color: var(--text-soft);"></i>
+                  <span>새번역</span>
+                  <span class="rounded px-1 text-[9.5px] font-semibold" style="background-color: var(--warn-bg); color: var(--warn-text);">로컬 전용 · 저작권 제한</span>
+                </div>
+                <span id="badge-slot-rnksv" class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--bg-elevated); color: var(--text-soft);">미연동</span>
+              </div>
+              <p class="mt-1 text-[10.5px] leading-relaxed" style="color: var(--text-muted);">
+                저작권 문제로 공개 배포본에는 기본 포함되지 않으며, 개인이 보유한 JSON 파일을 불러오면 이 기기 브라우저에만 저장되어 바로 전환해 볼 수 있습니다.
+              </p>
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <label class="btn-subtle flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+                  <i data-lucide="file-up" class="h-3 w-3"></i>
+                  <span>새번역 JSON 불러오기</span>
+                  <input id="input-slot-rnksv" type="file" accept="application/json,.json" class="hidden" />
+                </label>
+                <button id="btn-use-slot-rnksv" type="button" class="btn-primary hidden rounded-lg px-2.5 py-1 text-[11px] font-semibold">새번역으로 보기</button>
+                <button id="btn-del-slot-rnksv" type="button" class="hidden rounded-lg px-2 py-1 text-[10.5px] font-semibold" style="background-color: var(--warn-bg); color: var(--warn-text);">삭제</button>
+                <button type="button" data-open-contact="번역본·저작권 문의" class="ml-auto text-[10.5px] font-semibold underline" style="color: var(--accent);">문의하기</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- English Translations -->
+          <div class="space-y-1.5">
+            <p class="text-[11px] font-bold" style="color: var(--accent);">영어 번역본</p>
+            <button type="button" id="btn-trans-web"
+              class="flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition-colors">
+              <div>
+                <div class="font-bold">WEB (World English Bible) <span class="font-normal opacity-75">(기본)</span></div>
+                <div class="text-[10px]" style="color: var(--text-muted);">퍼블릭 도메인 · 66권 전체 탑재</div>
+              </div>
+              <span id="badge-trans-web" class="rounded-full px-2 py-0.5 text-[10px] font-semibold">사용 중</span>
+            </button>
+
+            <!-- Dedicated ESV (BYOT Local Only) -->
+            <div class="rounded-xl border p-2.5 text-xs" style="border-color: var(--border); background-color: var(--bg-subtle);">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 font-bold">
+                  <i data-lucide="lock" class="h-3.5 w-3.5" style="color: var(--text-soft);"></i>
+                  <span>ESV (English Standard Version)</span>
+                  <span class="rounded px-1 text-[9.5px] font-semibold" style="background-color: var(--warn-bg); color: var(--warn-text);">로컬 전용 · 저작권 제한</span>
+                </div>
+                <span id="badge-slot-esv" class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--bg-elevated); color: var(--text-soft);">미연동</span>
+              </div>
+              <p class="mt-1 text-[10.5px] leading-relaxed" style="color: var(--text-muted);">
+                저작권 문제로 공개 배포본에는 기본 포함되지 않으며, 개인이 보유한 JSON 파일을 불러오면 이 기기 브라우저에만 저장되어 바로 전환해 볼 수 있습니다.
+              </p>
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <label class="btn-subtle flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+                  <i data-lucide="file-up" class="h-3 w-3"></i>
+                  <span>ESV JSON 불러오기</span>
+                  <input id="input-slot-esv" type="file" accept="application/json,.json" class="hidden" />
+                </label>
+                <button id="btn-use-slot-esv" type="button" class="btn-primary hidden rounded-lg px-2.5 py-1 text-[11px] font-semibold">ESV로 보기</button>
+                <button id="btn-del-slot-esv" type="button" class="hidden rounded-lg px-2 py-1 text-[10.5px] font-semibold" style="background-color: var(--warn-bg); color: var(--warn-text);">삭제</button>
+                <button type="button" data-open-contact="번역본·저작권 문의" class="ml-auto text-[10.5px] font-semibold underline" style="color: var(--accent);">문의하기</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Other Local Translations List & Uploader -->
+          <div id="local-translations-list" class="space-y-1.5"></div>
+          <div class="rounded-xl border border-dashed p-2.5 text-xs" style="border-color: var(--border-strong);">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="btn-subtle flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold">
+                <i data-lucide="plus-circle" class="h-3.5 w-3.5"></i>
+                <span>기타 로컬 번역본 추가 (.json)</span>
+                <input id="input-local-trans" type="file" accept="application/json,.json" class="hidden" />
+              </label>
+              <button id="btn-toggle-trans-sample" type="button" class="text-[11px] font-semibold underline underline-offset-2" style="color: var(--accent);">
+                예시 JSON 형식 보기
+              </button>
+            </div>
+            <pre id="trans-sample-json" class="mt-2 hidden overflow-x-auto rounded-lg p-2 text-[10px] leading-relaxed" style="background-color: var(--bg); color: var(--text-muted);">{
+  "name": "내 새번역 / ESV",
+  "lang": "ko",   // 또는 "en"
+  "verses": {
+    "gen-1-1": "한처음에 하느님께서 하늘과 땅을 창조하셨다.",
+    "psa-23-1": "주님은 나의 목자시니, 나는 아쉬울 것이 없노라."
+  }
+}</pre>
+          </div>
+        </div>
+
+        <div class="border-t pt-4" style="border-color: var(--border);">
+          <p class="mb-2 text-xs font-semibold" style="color: var(--text-muted);">데이터 백업 / 복원 (JSON)</p>
+          <div class="flex gap-2">
+            <button id="btn-export-modal" type="button" class="btn-subtle flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold">
+              <i data-lucide="download" class="h-3.5 w-3.5"></i>
+              <span>내보내기</span>
+            </button>
+            <label class="btn-subtle flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold">
+              <i data-lucide="upload" class="h-3.5 w-3.5"></i>
+              <span>가져오기</span>
+              <input id="input-import-modal" type="file" accept="application/json,.json" class="hidden" />
+            </label>
+          </div>
+          <div class="mt-3 flex items-center justify-between border-t pt-3" style="border-color: var(--border);">
+            <button type="button" data-open-contact="기능 제안" class="flex items-center gap-1.5 text-xs font-semibold" style="color: var(--accent);">
+              <i data-lucide="mail" class="h-3.5 w-3.5"></i>
+              <span>문의하기</span>
+            </button>
+            <button id="btn-reset-request" type="button" class="text-xs font-medium transition-colors" style="color: var(--warn-text);">
+              모든 학습 기록 초기화
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contact Modal (문의하기) -->
+  <div id="contact-modal" class="fixed inset-0 z-[55] hidden items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="contact-title">
+    <div class="surface-card animate-sheet max-h-[88vh] w-full max-w-md overflow-y-auto rounded-t-3xl p-5 sm:rounded-3xl" style="box-shadow: var(--shadow-lg);">
+      <div class="mx-auto mb-3 h-1 w-10 rounded-full sm:hidden" style="background-color: var(--border-strong);"></div>
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 id="contact-title" class="text-base font-bold">문의하기</h3>
+          <p class="text-[11px]" style="color: var(--text-muted);">번역본·저작권, 오류 제보, 기능 제안</p>
+        </div>
+        <button id="btn-close-contact" type="button" class="flex h-8 w-8 items-center justify-center rounded-full" style="background-color: var(--bg-subtle);" aria-label="닫기">
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+
+      <form id="contact-form" class="mt-4 space-y-3 text-xs">
+        <div>
+          <label for="contact-category" class="mb-1 block font-semibold">문의 유형</label>
+          <select id="contact-category" class="w-full rounded-xl border px-3 py-2 outline-none"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);">
+            <option value="번역본·저작권 문의">번역본·저작권 문의</option>
+            <option value="오류 제보">오류 제보</option>
+            <option value="기능 제안">기능 제안</option>
+            <option value="기타">기타</option>
+          </select>
+        </div>
+        <div>
+          <label for="contact-subject" class="mb-1 block font-semibold">제목</label>
+          <input id="contact-subject" type="text" required placeholder="문의 제목을 입력해 주세요"
+            class="w-full rounded-xl border px-3 py-2 outline-none"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);" />
+        </div>
+        <div>
+          <label for="contact-body" class="mb-1 block font-semibold">내용</label>
+          <textarea id="contact-body" rows="4" required placeholder="내용을 자유롭게 작성해 주세요..."
+            class="w-full rounded-xl border px-3 py-2 leading-relaxed outline-none"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);"></textarea>
+        </div>
+        <button type="submit" class="btn-primary flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold">
+          <i data-lucide="send" class="h-4 w-4"></i>
+          <span>메일 앱으로 보내기</span>
+        </button>
+      </form>
+
+      <div class="mt-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs" style="border-color: var(--border); background-color: var(--bg-subtle);">
+        <span id="contact-email-display" class="truncate font-mono text-[11px]" style="color: var(--text-muted);"></span>
+        <button id="btn-copy-email" type="button" class="btn-subtle shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold">
+          이메일 주소 복사
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Dialog -->
+  <div id="confirm-modal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+    <div class="surface-card animate-fade w-full max-w-xs rounded-2xl p-5 text-center" style="box-shadow: var(--shadow-lg);">
+      <h4 id="confirm-title" class="text-sm font-bold"></h4>
+      <p id="confirm-desc" class="mt-1.5 text-xs leading-relaxed" style="color: var(--text-muted);"></p>
+      <div class="mt-4 flex gap-2">
+        <button id="confirm-cancel" type="button" class="btn-subtle flex-1 rounded-xl py-2 text-xs font-semibold">취소</button>
+        <button id="confirm-ok" type="button" class="flex-1 rounded-xl py-2 text-xs font-semibold text-white" style="background-color: #B44332;">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="pointer-events-none fixed bottom-20 left-1/2 z-[70] hidden -translate-x-1/2 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-lg" style="background-color: #2B241E;"></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

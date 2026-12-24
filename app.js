@@ -1,0 +1,1681 @@
+/* ==========================================================================
+   Bible Selah · 한영 성경 읽기 & 영문법 학습 앱 (Full 66-Book Edition)
+   - Lazy-loads ./data/bible/<book_id>.json (66 books · 1,189 chapters)
+   - Public-domain defaults: WEB (English) + 개역한글판 1961 (Korean)
+   - Dedicated BYOT (IndexedDB local-only) slots for 새번역 & ESV + custom JSON
+   ========================================================================== */
+
+const CONTACT_EMAIL = "off.wooseok@gmail.com"; // ← 문의 수신 이메일 주소 (여기서 쉽게 변경 가능)
+const STORAGE_KEY = 'bible_selah_v1';
+const IDB_NAME = 'bible_selah_byot_v1';
+const IDB_STORE = 'translations';
+
+const defaultState = {
+  theme: 'sepia',
+  layout: 'stacked', // stacked | side | en | ko
+  studyMode: 'clean', // clean | chunk | grammar
+  fontSize: 17,
+  showHighlights: true,
+  activeTab: 'read', // read | vocab | review | add
+  activeBookId: 'genesis',
+  activeChapterNum: 1,
+  completedVerses: {},
+  bookmarkedVerses: {},
+  notes: {},
+  savedVocabIds: ['for-conj', 'overcome', 'lack', 'let-there-be'],
+  mastery: {},
+  customPassages: [],
+  customVocab: {},
+  readChapters: {}, // { bookId: [1, 2, ...] }
+  activeKoTranslationId: 'krv', // 'krv' | 'slot-rnksv' | local id
+  activeEnTranslationId: 'web', // 'web' | 'slot-esv' | local id
+  localTranslationsMeta: [] // [{ id, name, lang, count, addedAt }]
+};
+
+function loadState() {
+  try {
+    const raw =
+      localStorage.getItem(STORAGE_KEY) ||
+      localStorage.getItem('bilingual_bible_study_v2') ||
+      localStorage.getItem('bilingual_bible_study_v1');
+    if (!raw) return structuredClone(defaultState);
+    const parsed = JSON.parse(raw);
+    return { ...structuredClone(defaultState), ...parsed };
+  } catch (e) {
+    return structuredClone(defaultState);
+  }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {
+    // Ignore storage errors in restricted contexts
+  }
+}
+
+// =========================================================================
+// IndexedDB Helper for BYOT Full-Bible Local Translations (no 5MB limit!)
+// =========================================================================
+const memTranslations = {}; // Fallback if IndexedDB unavailable
+
+function openByotDb() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) return reject(new Error('No IndexedDB'));
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbPutTranslation(record) {
+  memTranslations[record.id] = record;
+  try {
+    const db = await openByotDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (e) {
+    // Fallback to in-memory only
+  }
+}
+
+async function idbGetTranslation(id) {
+  if (memTranslations[id]) return memTranslations[id];
+  try {
+    const db = await openByotDb();
+    const rec = await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const r = tx.objectStore(IDB_STORE).get(id);
+      r.onsuccess = () => resolve(r.result || null);
+      r.onerror = () => reject(r.error);
+    });
+    if (rec) memTranslations[id] = rec;
+    return rec;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function idbDeleteTranslation(id) {
+  delete memTranslations[id];
+  try {
+    const db = await openByotDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (e) {}
+}
+
+// Runtime stores
+let booksCatalog = { books: [] };
+let loadedBooksCache = {}; // { bookId: rawBookWithMergedGrammar }
+let VOCAB_DICT = {};
+let GRAMMAR_MAP = {};
+
+let state = loadState();
+let openGrammarMap = {};
+let focusedVerseId = null;
+let activeVocabId = null;
+let pendingPlainWord = null;
+let activePopKey = null;
+let popStep = 1;
+let popVerse = null;
+let vocabFilter = 'saved';
+let vocabQuery = '';
+let reviewMode = 'flashcard';
+let reviewSource = 'all';
+let flashcardIndex = 0;
+let flashcardFlipped = false;
+let quizState = { list: [], index: 0, score: 0, answered: false, selected: null, finished: false };
+let pendingConfirmCallback = null;
+let bookModalTab = 'all';
+let drawerBookId = null;
+
+// =========================================================================
+// DATA LOADING (Lazy per-book fetch for instant mobile startup)
+// =========================================================================
+async function fetchJson(url) {
+  const res = await fetch(url, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+  return res.json();
+}
+
+function showStatusBanner(html, isError = false) {
+  const banner = document.getElementById('app-status-banner');
+  banner.innerHTML = html;
+  banner.style.backgroundColor = isError ? 'var(--warn-bg)' : 'var(--accent-soft)';
+  banner.style.color = isError ? 'var(--warn-text)' : 'var(--text)';
+  banner.classList.remove('hidden');
+}
+
+function hideStatusBanner() {
+  document.getElementById('app-status-banner').classList.add('hidden');
+}
+
+function mergeGrammarIntoBook(bookJson) {
+  const chapters = (bookJson.chapters || []).map(ch => ({
+    chapter: ch.chapter,
+    verses: (ch.verses || []).map(v => {
+      const g = GRAMMAR_MAP[v.id] || {};
+      return {
+        id: v.id,
+        num: v.num,
+        en: v.en,
+        ko: v.ko,
+        vocabIds: g.vocabIds || [],
+        grammarTags: g.grammarTags || [],
+        clauses: g.clauses || [],
+        grammarNote: g.grammarNote || '',
+        chunks: g.chunks || [],
+        grammarSegments: g.grammarSegments || []
+      };
+    })
+  }));
+  return {
+    id: bookJson.id,
+    title: bookJson.title,
+    enTitle: bookJson.enTitle,
+    category: bookJson.category,
+    focus: bookJson.focus,
+    chapters
+  };
+}
+
+async function ensureBookLoaded(bookId) {
+  if (loadedBooksCache[bookId]) return loadedBooksCache[bookId];
+  const meta = (booksCatalog.books || []).find(b => b.id === bookId && b.available && b.file);
+  if (!meta) return null;
+  const bookJson = await fetchJson(meta.file);
+  const merged = mergeGrammarIntoBook(bookJson);
+  loadedBooksCache[bookId] = merged;
+  return merged;
+}
+
+async function warmActiveTranslations() {
+  if (state.activeKoTranslationId && state.activeKoTranslationId !== 'krv') {
+    await idbGetTranslation(state.activeKoTranslationId);
+  }
+  if (state.activeEnTranslationId && state.activeEnTranslationId !== 'web') {
+    await idbGetTranslation(state.activeEnTranslationId);
+  }
+}
+
+async function bootstrapData() {
+  try {
+    const [catalog, vocab, grammar] = await Promise.all([
+      fetchJson('./data/books.json'),
+      fetchJson('./data/study/vocab.json'),
+      fetchJson('./data/study/grammar.json')
+    ]);
+    booksCatalog = catalog;
+    VOCAB_DICT = vocab;
+    GRAMMAR_MAP = grammar;
+
+    await warmActiveTranslations();
+
+    if (!isCustomActive()) {
+      const exists = (catalog.books || []).some(b => b.id === state.activeBookId);
+      if (!exists) state.activeBookId = 'genesis';
+      await ensureBookLoaded(state.activeBookId);
+    }
+
+    hideStatusBanner();
+    switchTab(state.activeTab || 'read');
+  } catch (err) {
+    showStatusBanner(
+      `<strong>데이터 파일을 불러오지 못했습니다.</strong><br/>` +
+      `보안 정책상 <code>file://</code>로 직접 열면 <code>fetch()</code>가 차단됩니다. ` +
+      `GitHub Pages에 올리거나 로컬 서버(예: <code>python3 -m http.server</code>)로 실행해 주세요.`,
+      true
+    );
+    document.getElementById('header-subtitle').textContent = '로컬 서버 또는 GitHub Pages에서 열어주세요';
+    refreshIcons();
+  }
+}
+
+// =========================================================================
+// HELPERS
+// =========================================================================
+function isCustomActive() {
+  return (state.customPassages || []).some(p => p.id === state.activeBookId);
+}
+
+function getAllVocabMap() {
+  return { ...VOCAB_DICT, ...(state.customVocab || {}) };
+}
+
+function getActiveTranslationName(lang) {
+  const id = lang === 'ko' ? (state.activeKoTranslationId || 'krv') : (state.activeEnTranslationId || 'web');
+  if (lang === 'ko' && id === 'krv') return { id: 'krv', name: '개역한글판', isLocal: false };
+  if (lang === 'en' && id === 'web') return { id: 'web', name: 'WEB', isLocal: false };
+  const meta = (state.localTranslationsMeta || []).find(t => t.id === id);
+  return meta ? { ...meta, isLocal: true } : (lang === 'ko' ? { id: 'krv', name: '개역한글판', isLocal: false } : { id: 'web', name: 'WEB', isLocal: false });
+}
+
+function getVerseKoText(verse) {
+  const id = state.activeKoTranslationId || 'krv';
+  if (id !== 'krv' && memTranslations[id] && memTranslations[id].verses && memTranslations[id].verses[verse.id]) {
+    return memTranslations[id].verses[verse.id];
+  }
+  return verse.ko;
+}
+
+function getVerseEnText(verse) {
+  const id = state.activeEnTranslationId || 'web';
+  if (id !== 'web' && memTranslations[id] && memTranslations[id].verses && memTranslations[id].verses[verse.id]) {
+    return memTranslations[id].verses[verse.id];
+  }
+  return verse.en;
+}
+
+function getActiveChapterContext() {
+  if (isCustomActive()) {
+    const p = state.customPassages.find(x => x.id === state.activeBookId);
+    if (!p) return null;
+    return {
+      isCustom: true,
+      bookId: p.id,
+      bookTitle: p.title,
+      enTitle: p.enTitle || 'Custom Verse',
+      chapterNum: 1,
+      totalChapters: 1,
+      focus: p.focus || '직접 추가한 한영 구절',
+      title: p.title,
+      verses: p.verses || []
+    };
+  }
+  const book = loadedBooksCache[state.activeBookId];
+  if (!book) return null;
+  const chNum = Math.max(1, Math.min(book.chapters.length, Number(state.activeChapterNum) || 1));
+  const chObj = book.chapters.find(c => c.chapter === chNum) || book.chapters[0];
+  const unit = book.id === 'psalms' ? '편' : '장';
+  return {
+    isCustom: false,
+    bookId: book.id,
+    bookTitle: book.title,
+    enTitle: `${book.enTitle} ${chObj.chapter}`,
+    chapterNum: chObj.chapter,
+    totalChapters: book.chapters.length,
+    focus: book.focus,
+    title: `${book.title} ${chObj.chapter}${unit}`,
+    verses: chObj.verses || []
+  };
+}
+
+function getVerseById(verseId) {
+  if (!verseId) return null;
+  const ctx = getActiveChapterContext();
+  if (ctx) {
+    const found = ctx.verses.find(v => v.id === verseId);
+    if (found) return { verse: found, title: ctx.title };
+  }
+  return null;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => el.classList.add('hidden'), 2200);
+}
+
+function openConfirm(title, desc, onConfirm) {
+  document.getElementById('confirm-title').textContent = title;
+  document.getElementById('confirm-desc').textContent = desc;
+  pendingConfirmCallback = onConfirm;
+  const modal = document.getElementById('confirm-modal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function closeConfirm() {
+  const modal = document.getElementById('confirm-modal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  pendingConfirmCallback = null;
+}
+
+function refreshIcons() {
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+}
+
+function renderHighlightedEnglish(enText, vocabIds) {
+  if (!enText) return '';
+  if (!state.showHighlights) {
+    return escapeHtml(enText);
+  }
+
+  const phraseMap = {
+    'beginning': '\\bbeginning\\b', 'heavens': '\\bheavens\\b', 'formless': '\\bformless\\b',
+    'deep': '\\bthe deep\\b', 'hovering': '\\bhovering\\b', 'let-there-be': '\\bLet there be\\b',
+    'divided': '\\bdivided\\b', 'called': '\\bcalled\\b', 'shepherd': '\\bshepherd\\b',
+    'lack': '\\black\\b', 'pastures': '\\bpastures\\b', 'still': '\\bstill\\b',
+    'restores': '\\brestores\\b', 'righteousness': '\\brighteousness\\b', 'sake': '\\bsake\\b',
+    'fear': '\\bfear\\b', 'for-conj': '\\b[Ff]or\\b', 'staff': '\\bstaff\\b',
+    'presence': '\\bpresence\\b', 'anoint': '\\banoint\\b', 'loving-kindness': '\\bloving kindness\\b',
+    'dwell': '\\bdwell\\b', 'word-logos': '\\bthe Word\\b', 'with-god': '\\bwith God\\b',
+    'the-same': '\\bThe same\\b', 'through': '\\bthrough\\b', 'life': '\\blife\\b',
+    'overcome': '\\bovercome\\b', 'condemnation': '\\bcondemnation\\b', 'according-to': '\\baccording to\\b',
+    'flesh': '\\bflesh\\b', 'law': '\\blaw\\b', 'likeness': '\\blikeness\\b',
+    'in-that': '\\bin that\\b', 'ordinance': '\\bordinance\\b', 'fulfilled': '\\bfulfilled\\b',
+    'set-minds-on': '\\bset their minds on\\b', 'mind': '\\bmind\\b'
+  };
+
+  let working = escapeHtml(enText);
+  const tokens = [];
+  (vocabIds || []).forEach(id => {
+    if (!VOCAB_DICT[id] || !phraseMap[id]) return;
+    const regex = new RegExp(phraseMap[id]);
+    working = working.replace(regex, (match) => {
+      const idx = tokens.length;
+      const isSaved = state.savedVocabIds.includes(id);
+      tokens.push(`<button type="button" data-vocab-id="${id}" class="vocab-word ${isSaved ? 'is-saved' : ''}">${match}</button>`);
+      return `@@VOCAB_${idx}@@`;
+    });
+  });
+
+  const segments = working.split(/(@@VOCAB_\d+@@)/g);
+  const wrapped = segments.map(seg => {
+    if (/^@@VOCAB_\d+@@$/.test(seg)) return seg;
+    return seg.replace(/(&(?:quot|amp|lt|gt|#39);)|\b([A-Za-z][A-Za-z'\u2019-]*)\b/g, (match, entity, word) => {
+      if (entity) return entity;
+      const cleanKey = word.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!cleanKey) return word;
+      const customId = 'u-' + cleanKey;
+      if (state.customVocab && state.customVocab[customId]) {
+        return `<button type="button" data-vocab-id="${customId}" class="vocab-word is-saved">${word}</button>`;
+      }
+      return `<span class="plain-word" data-plain-word="${escapeHtml(word)}">${word}</span>`;
+    });
+  }).join('');
+  return wrapped.replace(/@@VOCAB_(\d+)@@/g, (_, idx) => tokens[Number(idx)] || '');
+}
+
+// =========================================================================
+// PROGRESS & TONGDOK HELPERS
+// =========================================================================
+function getReadChapters(bookId) {
+  return (state.readChapters && Array.isArray(state.readChapters[bookId])) ? state.readChapters[bookId] : [];
+}
+
+function getTongdokStats() {
+  const books = booksCatalog.books || [];
+  let totalCh = 0, readCh = 0, otRead = 0, ntRead = 0, completedBooks = 0;
+  books.forEach(b => {
+    totalCh += b.chapters || 0;
+    const capped = Math.min(getReadChapters(b.id).length, b.chapters || 0);
+    readCh += capped;
+    if (b.testament === 'OT') otRead += capped;
+    else ntRead += capped;
+    if (b.chapters > 0 && capped >= b.chapters) completedBooks++;
+  });
+  const pct = totalCh > 0 ? Math.round((readCh / totalCh) * 1000) / 10 : 0;
+  return { totalCh, readCh, otRead, ntRead, completedBooks, totalBooks: books.length, pct };
+}
+
+function updateOverallProgress() {
+  const stats = getTongdokStats();
+  document.getElementById('top-progress-bar').style.width = `${Math.min(100, stats.pct)}%`;
+  document.getElementById('header-subtitle').textContent = `전체 통독 ${stats.readCh}/${stats.totalCh}장 (${stats.pct}%)`;
+}
+
+function toggleSingleChapterRead(bookId, chNum) {
+  state.readChapters = state.readChapters || {};
+  const list = [...getReadChapters(bookId)];
+  const idx = list.indexOf(chNum);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    showToast('읽음 표시를 해제했습니다.');
+  } else {
+    list.push(chNum);
+    list.sort((a, b) => a - b);
+    showToast('통독 기록에 저장했습니다.');
+  }
+  state.readChapters[bookId] = list;
+  saveState();
+}
+
+function toggleWholeBookRead(bookId) {
+  const meta = (booksCatalog.books || []).find(b => b.id === bookId);
+  if (!meta) return;
+  state.readChapters = state.readChapters || {};
+  const current = getReadChapters(bookId);
+  if (current.length >= meta.chapters) {
+    state.readChapters[bookId] = [];
+    showToast(`${meta.koName} 전체 체크를 해제했습니다.`);
+  } else {
+    state.readChapters[bookId] = Array.from({ length: meta.chapters }, (_, i) => i + 1);
+    showToast(`${meta.koName} (${meta.chapters}장) 통독 완료!`);
+  }
+  saveState();
+}
+
+async function navigateToBookChapter(bookId, chNum = 1) {
+  await ensureBookLoaded(bookId);
+  state.activeBookId = bookId;
+  state.activeChapterNum = chNum;
+  focusedVerseId = null;
+  saveState();
+  switchTab('read');
+}
+
+// =========================================================================
+// THEME / TAB / RENDER
+// =========================================================================
+function applyThemeAndTypography() {
+  document.documentElement.setAttribute('data-theme', state.theme);
+  document.getElementById('font-size-label').textContent = `${state.fontSize}px`;
+  document.getElementById('settings-font-val').textContent = `${state.fontSize}px`;
+  document.getElementById('settings-font-range').value = state.fontSize;
+  document.getElementById('toggle-vocab-highlights').checked = state.showHighlights;
+
+  document.querySelectorAll('.theme-choice-btn').forEach(btn => {
+    const active = btn.dataset.themeChoice === state.theme;
+    btn.style.borderColor = active ? 'var(--accent)' : 'var(--border)';
+    btn.style.backgroundColor = active ? 'var(--accent-soft)' : 'var(--bg-elevated)';
+    btn.style.color = active ? 'var(--accent)' : 'var(--text)';
+  });
+
+  document.querySelectorAll('.layout-btn').forEach(btn => {
+    const active = btn.dataset.layout === state.layout;
+    btn.classList.toggle('pill-active', active);
+    btn.style.backgroundColor = active ? '' : 'transparent';
+    btn.style.color = active ? '' : 'var(--text-muted)';
+  });
+
+  document.querySelectorAll('.study-mode-btn').forEach(btn => {
+    const active = btn.dataset.studyMode === (state.studyMode || 'clean');
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+
+  document.querySelectorAll('.layout-modal-btn').forEach(btn => {
+    const active = btn.dataset.layoutModal === state.layout;
+    btn.style.borderColor = active ? 'var(--accent)' : 'var(--border)';
+    btn.style.backgroundColor = active ? 'var(--accent-soft)' : 'var(--bg-elevated)';
+    btn.style.color = active ? 'var(--accent)' : 'var(--text)';
+  });
+}
+
+function switchTab(tab) {
+  state.activeTab = tab;
+  saveState();
+  ['read', 'vocab', 'review', 'add'].forEach(t => {
+    document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+  });
+  document.querySelectorAll('.nav-tab').forEach(btn => {
+    const active = btn.dataset.tab === tab;
+    btn.style.color = active ? 'var(--accent)' : 'var(--text-soft)';
+    btn.style.backgroundColor = active ? 'var(--accent-soft)' : 'transparent';
+  });
+  if (tab === 'read') renderReadingTab();
+  if (tab === 'vocab') renderVocabTab();
+  if (tab === 'review') renderReviewTab();
+  if (tab === 'add') renderAddTab();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  refreshIcons();
+}
+
+function renderReadingTab() {
+  const ctx = getActiveChapterContext();
+  if (!ctx) return;
+
+  // Update book & chapter navigator
+  document.getElementById('nav-book-label').textContent = ctx.bookTitle;
+  const chSelect = document.getElementById('nav-chapter-select');
+  const unit = ctx.bookId === 'psalms' ? '편' : '장';
+  if (ctx.isCustom) {
+    chSelect.innerHTML = `<option value="1">내 구절</option>`;
+    chSelect.disabled = true;
+  } else {
+    chSelect.disabled = false;
+    chSelect.innerHTML = Array.from({ length: ctx.totalChapters }, (_, i) => {
+      const n = i + 1;
+      const done = getReadChapters(ctx.bookId).includes(n);
+      return `<option value="${n}" ${n === ctx.chapterNum ? 'selected' : ''}>${n}${unit}${done ? ' ✓' : ''}</option>`;
+    }).join('');
+  }
+
+  document.getElementById('btn-prev-chapter').disabled = ctx.isCustom || ctx.chapterNum <= 1;
+  document.getElementById('btn-next-chapter').disabled = ctx.isCustom || ctx.chapterNum >= ctx.totalChapters;
+
+  // Active header metadata
+  const enTr = getActiveTranslationName('en');
+  const koTr = getActiveTranslationName('ko');
+  document.getElementById('btn-meta-translation').textContent =
+    `${enTr.name}${enTr.isLocal ? ' (로컬)' : ''} · ${koTr.name}${koTr.isLocal ? ' (로컬)' : ''}`;
+  document.getElementById('passage-title').textContent = ctx.title;
+  document.getElementById('passage-focus').textContent = ctx.focus;
+
+  const doneInActive = ctx.verses.filter(v => state.completedVerses[v.id]).length;
+  document.getElementById('passage-progress-text').textContent = `${doneInActive}/${ctx.verses.length}절 체크`;
+
+  const container = document.getElementById('verses-container');
+  const currentMode = state.studyMode || 'clean';
+  const isSide = state.layout === 'side';
+  const showEn = state.layout !== 'ko';
+  const showKo = state.layout !== 'en';
+  const enSize = state.fontSize;
+  const koSize = Math.max(13, Math.round(state.fontSize * 0.9));
+
+  if (currentMode === 'clean') {
+    container.className = 'clean-page-sheet mode-clean space-y-0.5';
+    container.innerHTML = ctx.verses.map(v => {
+      const isDone = !!state.completedVerses[v.id];
+      const isBookmarked = !!state.bookmarkedVerses[v.id];
+      const isGrammarOpen = !!openGrammarMap[v.id];
+      const isFocused = focusedVerseId === v.id || isGrammarOpen;
+      const noteVal = state.notes[v.id] || '';
+      const enTxt = getVerseEnText(v);
+      const koTxt = getVerseKoText(v);
+      const hasGrammar = !!(v.grammarNote || (v.clauses && v.clauses.length));
+      const tagsHtml = (v.grammarTags || []).map(t =>
+        `<span class="clause-${t.tone || 'blue'} rounded-full px-2 py-0.5 text-[10px] font-semibold">${escapeHtml(t.label)}</span>`
+      ).join('');
+      const clausesHtml = (v.clauses || []).map(c =>
+        `<div class="clause-${c.tone || 'blue'} rounded-xl px-2.5 py-2">
+          <div class="font-en text-[13px] font-semibold">${escapeHtml(c.text)}</div>
+          <div class="mt-0.5 text-[11px] opacity-90">${escapeHtml(c.role)}</div>
+        </div>`
+      ).join('');
+
+      return `
+        <div class="clean-verse-row ${isFocused ? 'is-focused' : ''}" data-verse-row="${escapeHtml(v.id)}">
+          <div class="${isSide ? 'grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-5' : 'space-y-1'}">
+            ${showEn ? `
+              <p class="font-en leading-[1.78]" style="font-size: ${enSize}px; color: var(--text);">
+                <sup class="verse-sup">${escapeHtml(String(v.num))}</sup>${renderHighlightedEnglish(enTxt, v.vocabIds)}
+                ${isBookmarked ? `<span class="ml-1 inline-block text-[10px] align-super" style="color: var(--vocab-border);" title="북마크됨">●</span>` : ''}
+                ${isDone ? `<span class="ml-0.5 inline-block text-[10px] align-super" style="color: var(--done-text);" title="학습 완료">✓</span>` : ''}
+              </p>
+            ` : ''}
+            ${showKo ? `
+              <p class="font-ko-serif leading-[1.72]" style="font-size: ${koSize}px; color: ${state.layout === 'ko' ? 'var(--text)' : 'var(--text-muted)'};">
+                ${!showEn ? `<sup class="verse-sup">${escapeHtml(String(v.num))}</sup>` : ''}${escapeHtml(koTxt)}
+              </p>
+            ` : ''}
+          </div>
+          ${isFocused ? `
+            <div class="clean-inline-actions">
+              <button type="button" data-action="toggle-grammar" data-verse-id="${escapeHtml(v.id)}"
+                class="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
+                style="background-color: ${isGrammarOpen ? 'var(--accent)' : 'var(--bg-subtle)'}; color: ${isGrammarOpen ? 'var(--accent-text)' : 'var(--text)'};">
+                <i data-lucide="notebook-pen" class="h-3 w-3"></i>
+                <span>${hasGrammar ? (isGrammarOpen ? '문법 노트 접기' : '문법 노트 보기') : (isGrammarOpen ? '메모 접기' : '메모')}</span>
+              </button>
+              <button type="button" data-action="bookmark" data-verse-id="${escapeHtml(v.id)}"
+                class="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
+                style="background-color: ${isBookmarked ? 'var(--vocab-bg)' : 'var(--bg-subtle)'}; color: ${isBookmarked ? 'var(--vocab-text)' : 'var(--text-muted)'};">
+                <i data-lucide="bookmark" class="h-3 w-3"></i>
+                <span>${isBookmarked ? '북마크됨' : '북마크'}</span>
+              </button>
+              <button type="button" data-action="done" data-verse-id="${escapeHtml(v.id)}"
+                class="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
+                style="background-color: ${isDone ? 'var(--done-bg)' : 'var(--bg-subtle)'}; color: ${isDone ? 'var(--done-text)' : 'var(--text-muted)'};">
+                <i data-lucide="${isDone ? 'check-circle-2' : 'circle'}" class="h-3 w-3"></i>
+                <span>${isDone ? '완료됨' : '체크'}</span>
+              </button>
+            </div>
+          ` : ''}
+          <div id="grammar-panel-${escapeHtml(v.id)}" class="${isGrammarOpen ? '' : 'hidden'} mt-2.5 space-y-2.5 rounded-2xl p-3.5" style="background-color: var(--bg-subtle);">
+            ${tagsHtml ? `<div class="flex flex-wrap gap-1.5">${tagsHtml}</div>` : ''}
+            ${clausesHtml ? `<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${clausesHtml}</div>` : ''}
+            ${v.grammarNote ? `<div class="text-[13px] leading-relaxed" style="color: var(--text);"><span class="mr-1 font-bold" style="color: var(--accent);">해설</span>${escapeHtml(v.grammarNote)}</div>` : ''}
+            <div>
+              <div class="mb-1 flex items-center justify-between">
+                <label for="memo-${escapeHtml(v.id)}" class="text-[11px] font-semibold" style="color: var(--text-muted);">내 묵상 · 문법 메모</label>
+                <span id="memo-saved-${escapeHtml(v.id)}" class="text-[10px] opacity-0 transition-opacity" style="color: var(--done-text);">자동 저장됨</span>
+              </div>
+              <textarea id="memo-${escapeHtml(v.id)}" data-note-verse-id="${escapeHtml(v.id)}" rows="2"
+                placeholder="이 절에서 헷갈렸던 표현이나 묵상 내용을 자유롭게 적어보세요..."
+                class="w-full rounded-xl border p-2.5 text-xs leading-relaxed outline-none"
+                style="background-color: var(--bg-elevated); border-color: var(--border); color: var(--text);">${escapeHtml(noteVal)}</textarea>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } else {
+    container.className = 'space-y-3.5';
+    container.innerHTML = ctx.verses.map(v => {
+      const isDone = !!state.completedVerses[v.id];
+      const isBookmarked = !!state.bookmarkedVerses[v.id];
+      const isGrammarOpen = !!openGrammarMap[v.id];
+      const noteVal = state.notes[v.id] || '';
+      const enTxt = getVerseEnText(v);
+      const koTxt = getVerseKoText(v);
+      const hasChunks = Array.isArray(v.chunks) && v.chunks.length > 0;
+      const hasGrammarSegs = Array.isArray(v.grammarSegments) && v.grammarSegments.length > 0;
+      const tagsHtml = (v.grammarTags || []).map(t =>
+        `<span class="clause-${t.tone || 'blue'} rounded-full px-2 py-0.5 text-[10px] font-semibold">${escapeHtml(t.label)}</span>`
+      ).join('');
+      const clausesHtml = (v.clauses || []).map(c =>
+        `<div class="clause-${c.tone || 'blue'} rounded-xl px-2.5 py-2">
+          <div class="font-en text-[13px] font-semibold">${escapeHtml(c.text)}</div>
+          <div class="mt-0.5 text-[11px] opacity-90">${escapeHtml(c.role)}</div>
+        </div>`
+      ).join('');
+
+      const bodyHtml = (() => {
+        if (currentMode === 'chunk' && hasChunks) {
+          return `
+            <div class="mb-1 text-[10.5px] font-medium" style="color: var(--text-soft);">※ 아래 한글 풀이는 <strong>학습용 참고 직역</strong>입니다.</div>
+            <div class="chunk-list">
+              ${v.chunks.map(ch => `
+                <div class="chunk-card">
+                  ${showEn ? `<p class="font-en leading-[1.6]" style="font-size: ${Math.max(14, enSize - 1)}px; color: var(--text);">${renderHighlightedEnglish(ch.en, v.vocabIds)}</p>` : ''}
+                  ${showKo ? `<p class="chunk-ko"><span class="mr-1 font-semibold" style="color: var(--accent);">→</span>${escapeHtml(ch.ko)}</p>` : ''}
+                </div>
+              `).join('')}
+            </div>
+            ${showKo ? `<p class="font-ko-serif mt-2.5 rounded-xl px-2.5 py-2 text-[12px] leading-relaxed" style="background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-soft);">전체 번역: ${escapeHtml(koTxt)}</p>` : ''}
+          `;
+        }
+        if (currentMode === 'grammar' && hasGrammarSegs) {
+          return `
+            <div class="space-y-2.5">
+              ${showEn ? `
+                <p class="font-en grammar-inline-wrap" style="font-size: ${enSize}px; color: var(--text);">
+                  ${v.grammarSegments.map(seg => `
+                    <span class="g-seg clause-${seg.tone || 'blue'}">${renderHighlightedEnglish(seg.en, v.vocabIds)}<span class="g-tag">[${escapeHtml(seg.tag)}]</span></span>
+                  `).join(' ')}
+                </p>
+              ` : ''}
+              ${showKo ? `<p class="font-ko-serif rounded-xl px-3 py-2 leading-[1.68]" style="font-size: ${koSize}px; background-color: var(--bg-subtle); color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
+            </div>
+          `;
+        }
+        return `
+          <div class="${isSide ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4' : 'space-y-2.5'}">
+            ${showEn ? `<p class="font-en leading-[1.72]" style="font-size: ${enSize}px; color: var(--text);">${renderHighlightedEnglish(enTxt, v.vocabIds)}</p>` : ''}
+            ${showKo ? `<p class="font-ko-serif leading-[1.72]" style="font-size: ${koSize}px; color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
+          </div>
+          ${currentMode === 'chunk' && !hasChunks ? `<p class="mt-2 text-[11px]" style="color: var(--text-soft);">※ 이 구절은 아직 끊어읽기 데이터가 없습니다 (단어를 탭해 즉시 검색할 수 있습니다).</p>` : ''}
+          ${currentMode === 'grammar' && !hasGrammarSegs ? `<p class="mt-2 text-[11px]" style="color: var(--text-soft);">※ 이 구절은 아직 인라인 문법 태그가 없습니다.</p>` : ''}
+        `;
+      })();
+
+      return `
+        <article class="surface-card rounded-2xl p-4 transition-all">
+          <div class="mb-2.5 flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="flex h-6 min-w-6 items-center justify-center rounded-lg px-1.5 text-xs font-bold tabular-nums"
+                style="background-color: var(--accent-soft); color: var(--accent);">${escapeHtml(String(v.num))}</span>
+              ${currentMode === 'grammar' ? tagsHtml : ''}
+            </div>
+            <div class="flex shrink-0 items-center gap-1">
+              <button type="button" data-action="bookmark" data-verse-id="${escapeHtml(v.id)}" title="북마크"
+                class="flex h-8 w-8 items-center justify-center rounded-lg"
+                style="background-color: ${isBookmarked ? 'var(--vocab-bg)' : 'var(--bg-subtle)'}; color: ${isBookmarked ? 'var(--vocab-text)' : 'var(--text-soft)'};">
+                <i data-lucide="bookmark" class="h-4 w-4"></i>
+              </button>
+              <button type="button" data-action="done" data-verse-id="${escapeHtml(v.id)}"
+                class="flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold"
+                style="background-color: ${isDone ? 'var(--done-bg)' : 'var(--bg-subtle)'}; color: ${isDone ? 'var(--done-text)' : 'var(--text-muted)'};">
+                <i data-lucide="${isDone ? 'check-circle-2' : 'circle'}" class="h-3.5 w-3.5"></i>
+                <span>${isDone ? '완료' : '체크'}</span>
+              </button>
+            </div>
+          </div>
+          ${bodyHtml}
+          <div class="mt-3.5 flex items-center justify-between gap-2 border-t pt-2.5" style="border-color: var(--border);">
+            <button type="button" data-action="toggle-grammar" data-verse-id="${escapeHtml(v.id)}"
+              class="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold"
+              style="background-color: ${(isGrammarOpen || currentMode === 'grammar') ? 'var(--accent)' : 'var(--bg-subtle)'}; color: ${(isGrammarOpen || currentMode === 'grammar') ? 'var(--accent-text)' : 'var(--text)'};">
+              <i data-lucide="notebook-pen" class="h-3.5 w-3.5"></i>
+              <span>${v.grammarNote ? '문법 노트' : '메모'} ${(isGrammarOpen || currentMode === 'grammar') ? '접기' : '보기'}</span>
+            </button>
+          </div>
+          <div id="grammar-panel-${escapeHtml(v.id)}" class="${(isGrammarOpen || currentMode === 'grammar') ? '' : 'hidden'} mt-3 space-y-3 rounded-2xl p-3.5" style="background-color: var(--bg-subtle);">
+            ${clausesHtml ? `<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${clausesHtml}</div>` : ''}
+            ${v.grammarNote ? `<div class="text-[13px] leading-relaxed" style="color: var(--text);"><span class="mr-1 font-bold" style="color: var(--accent);">해설</span>${escapeHtml(v.grammarNote)}</div>` : ''}
+            <div>
+              <div class="mb-1 flex items-center justify-between">
+                <label for="memo-${escapeHtml(v.id)}" class="text-[11px] font-semibold" style="color: var(--text-muted);">내 묵상 · 문법 메모</label>
+                <span id="memo-saved-${escapeHtml(v.id)}" class="text-[10px] opacity-0 transition-opacity" style="color: var(--done-text);">자동 저장됨</span>
+              </div>
+              <textarea id="memo-${escapeHtml(v.id)}" data-note-verse-id="${escapeHtml(v.id)}" rows="2"
+                placeholder="이 절에서 헷갈렸던 표현이나 묵상 내용을 자유롭게 적어보세요..."
+                class="w-full rounded-xl border p-2.5 text-xs leading-relaxed outline-none"
+                style="background-color: var(--bg-elevated); border-color: var(--border); color: var(--text);">${escapeHtml(noteVal)}</textarea>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
+  // Bottom chapter completion & prev/next footer
+  const footerEl = document.getElementById('passage-complete-footer');
+  if (ctx.isCustom) {
+    footerEl.innerHTML = '';
+  } else {
+    const isChRead = getReadChapters(ctx.bookId).includes(ctx.chapterNum);
+    footerEl.innerHTML = `
+      <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
+        <button id="btn-footer-prev" type="button" ${ctx.chapterNum <= 1 ? 'disabled' : ''} class="btn-subtle rounded-full px-3.5 py-2 text-xs font-semibold disabled:opacity-40">‹ 이전</button>
+        <button id="btn-toggle-chapter-read" type="button"
+          class="flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-all"
+          style="border-color: ${isChRead ? 'var(--done-text)' : 'var(--border)'}; background-color: ${isChRead ? 'var(--done-bg)' : 'var(--bg-elevated)'}; color: ${isChRead ? 'var(--done-text)' : 'var(--text-muted)'};">
+          <i data-lucide="${isChRead ? 'check-circle-2' : 'circle'}" class="h-3.5 w-3.5"></i>
+          <span>${escapeHtml(ctx.title)} ${isChRead ? '읽음 완료 ✓' : '이 장 읽음 완료'}</span>
+        </button>
+        <button id="btn-footer-next" type="button" ${ctx.chapterNum >= ctx.totalChapters ? 'disabled' : ''} class="btn-subtle rounded-full px-3.5 py-2 text-xs font-semibold disabled:opacity-40">다음 ›</button>
+      </div>
+    `;
+    document.getElementById('btn-toggle-chapter-read').addEventListener('click', () => {
+      toggleSingleChapterRead(ctx.bookId, ctx.chapterNum);
+      renderReadingTab();
+    });
+    document.getElementById('btn-footer-prev').addEventListener('click', () => {
+      if (ctx.chapterNum > 1) navigateToBookChapter(ctx.bookId, ctx.chapterNum - 1);
+    });
+    document.getElementById('btn-footer-next').addEventListener('click', () => {
+      if (ctx.chapterNum < ctx.totalChapters) navigateToBookChapter(ctx.bookId, ctx.chapterNum + 1);
+    });
+  }
+
+  updateOverallProgress();
+  refreshIcons();
+}
+
+// =========================================================================
+// 66-BOOK CATALOG & TONGDOK MODAL
+// =========================================================================
+function renderBooksCatalogModal() {
+  const books = booksCatalog.books || [];
+  const stats = getTongdokStats();
+
+  document.getElementById('tongdok-chapters-text').textContent = `${stats.readCh.toLocaleString()} / ${stats.totalCh.toLocaleString()}장`;
+  document.getElementById('tongdok-pct-text').textContent = `${stats.pct}%`;
+  document.getElementById('tongdok-progress-bar').style.width = `${Math.min(100, stats.pct)}%`;
+  document.getElementById('tongdok-books-text').textContent = `완료한 책 ${stats.completedBooks} / ${stats.totalBooks}권`;
+  document.getElementById('tongdok-split-text').textContent = `구약 ${stats.otRead}장 · 신약 ${stats.ntRead}장`;
+
+  document.querySelectorAll('.book-tab-btn').forEach(btn => {
+    const active = btn.dataset.bookTab === bookModalTab;
+    btn.classList.toggle('pill-active', active);
+    btn.style.backgroundColor = active ? '' : 'transparent';
+    btn.style.color = active ? '' : 'var(--text-muted)';
+  });
+
+  const drawer = document.getElementById('book-chapters-drawer');
+  if (drawerBookId) {
+    const meta = books.find(b => b.id === drawerBookId);
+    if (meta) {
+      const readList = getReadChapters(meta.id);
+      const isAllDone = readList.length >= meta.chapters;
+      document.getElementById('bcd-title').textContent = `${meta.koName} (${meta.enName})`;
+      document.getElementById('bcd-sub').textContent = `${readList.length} / ${meta.chapters}장 읽음`;
+      document.getElementById('bcd-toggle-all').textContent = isAllDone ? '전체 해제' : '전체 완료';
+      document.getElementById('bcd-open-read').classList.remove('hidden');
+
+      document.getElementById('bcd-grid').innerHTML = Array.from({ length: meta.chapters }, (_, i) => {
+        const num = i + 1;
+        const done = readList.includes(num);
+        return `
+          <button type="button" data-drawer-ch="${num}"
+            class="flex h-8 items-center justify-center rounded-lg border text-[11px] font-semibold tabular-nums"
+            style="border-color: ${done ? 'var(--done-text)' : 'var(--border)'}; background-color: ${done ? 'var(--done-bg)' : 'var(--bg-elevated)'}; color: ${done ? 'var(--done-text)' : 'var(--text)'};">
+            ${num}
+          </button>
+        `;
+      }).join('');
+      drawer.classList.remove('hidden');
+    } else drawer.classList.add('hidden');
+  } else drawer.classList.add('hidden');
+
+  let filtered = books;
+  if (bookModalTab === 'loaded') filtered = books.filter(b => ['genesis', 'psalms', 'john', 'romans'].includes(b.id));
+  else if (bookModalTab === 'OT' || bookModalTab === 'NT') filtered = books.filter(b => b.testament === bookModalTab);
+
+  document.getElementById('books-catalog-list').innerHTML = filtered.map(b => {
+    const readCount = Math.min(getReadChapters(b.id).length, b.chapters);
+    const isBookDone = readCount >= b.chapters;
+    const isSelected = drawerBookId === b.id;
+    const hasStudyNotes = ['genesis', 'psalms', 'john', 'romans'].includes(b.id);
+    return `
+      <div class="flex flex-col rounded-xl border p-2.5 text-left"
+        style="border-color: ${isSelected ? 'var(--accent)' : (isBookDone ? 'var(--done-text)' : 'var(--border)')}; background-color: ${isSelected ? 'var(--accent-soft)' : (isBookDone ? 'var(--done-bg)' : 'var(--bg-elevated)')};">
+        <div class="flex items-start justify-between gap-1">
+          <button type="button" data-open-drawer="${escapeHtml(b.id)}" class="min-w-0 flex-1 text-left">
+            <div class="flex items-center gap-1">
+              <span class="truncate text-xs font-bold">${escapeHtml(b.koName)}</span>
+              ${hasStudyNotes ? `<span class="rounded px-1 text-[9px] font-semibold" style="background-color: var(--accent-soft); color: var(--accent);">해설</span>` : ''}
+            </div>
+            <span class="mt-0.5 block text-[10px] tabular-nums" style="color: var(--text-muted);">${readCount}/${b.chapters}장</span>
+          </button>
+          <button type="button" data-toggle-book="${escapeHtml(b.id)}" title="${isBookDone ? '전체 해제' : '책 전체 완료'}"
+            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border"
+            style="border-color: ${isBookDone ? 'var(--done-text)' : 'var(--border)'}; background-color: ${isBookDone ? 'var(--done-text)' : 'var(--bg)'}; color: ${isBookDone ? '#FFFFFF' : 'var(--text-soft)'};">
+            <i data-lucide="check" class="h-3.5 w-3.5"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+  refreshIcons();
+}
+
+// =========================================================================
+// 3-STEP PROGRESSIVE WORD POPOVER
+// =========================================================================
+function shortPronHint(pron) {
+  if (!pron) return '';
+  const parts = String(pron).split('·');
+  return parts.length > 1 ? parts[1].trim() : parts[0].trim();
+}
+
+function applyPopoverStep(step) {
+  popStep = Math.max(1, Math.min(3, step));
+  [1, 2, 3].forEach(n => {
+    const dot = document.getElementById(`sdot-${n}`);
+    if (dot) dot.classList.toggle('is-on', n <= popStep);
+  });
+  document.querySelectorAll('[data-pop-step]').forEach(btn => {
+    btn.classList.toggle('is-active', Number(btn.dataset.popStep) === popStep);
+  });
+  document.getElementById('vm-step-2').classList.toggle('hidden', popStep < 2);
+  document.getElementById('vm-step-3').classList.toggle('hidden', popStep < 3);
+  const isCurated = !!activeVocabId;
+  document.getElementById('vm-curated-details').classList.toggle('hidden', !isCurated);
+  document.getElementById('vm-custom-form').classList.toggle('hidden', isCurated);
+  refreshIcons();
+}
+
+function populateVerseContext(verseId) {
+  const found = getVerseById(verseId);
+  popVerse = found;
+  const refEl = document.getElementById('vm-verse-ref');
+  const koEl = document.getElementById('vm-verse-ko');
+  const tagsEl = document.getElementById('vm-grammar-brief-wrap');
+  const briefEl = document.getElementById('vm-grammar-brief');
+  const clausesBox = document.getElementById('vm-clauses-box');
+  if (!found) {
+    refEl.textContent = '';
+    koEl.textContent = '해당 구절을 읽기 탭에서 열면 전체 해석을 볼 수 있습니다.';
+    tagsEl.innerHTML = '';
+    briefEl.textContent = '';
+    clausesBox.innerHTML = '';
+    return;
+  }
+  const { verse, title } = found;
+  refEl.textContent = `(${title}:${verse.num})`;
+  koEl.textContent = getVerseKoText(verse);
+  tagsEl.innerHTML = (verse.grammarTags || []).map(t =>
+    `<span class="clause-${t.tone || 'blue'} rounded-full px-2 py-0.5 text-[10px] font-semibold">${escapeHtml(t.label)}</span>`
+  ).join('');
+  const noteText = verse.grammarNote || '';
+  briefEl.textContent = noteText ? (noteText.split(/(?<=\.)\s+/)[0] || noteText) : '이 절에 등록된 문법 노트가 없습니다.';
+  clausesBox.innerHTML = (verse.clauses || []).map(c =>
+    `<div class="clause-${c.tone || 'blue'} rounded-xl px-2.5 py-1.5">
+      <div class="font-en text-[12px] font-semibold">${escapeHtml(c.text)}</div>
+      <div class="text-[10.5px] opacity-90">${escapeHtml(c.role)}</div>
+    </div>`
+  ).join('');
+}
+
+function openVocabModal(vocabId, verseId) {
+  const entry = getAllVocabMap()[vocabId];
+  if (!entry) return;
+  const key = `c:${vocabId}:${verseId || ''}`;
+  const isOpen = !document.getElementById('vocab-modal').classList.contains('is-hidden');
+  if (isOpen && activePopKey === key) {
+    applyPopoverStep(popStep >= 3 ? 1 : popStep + 1);
+    return;
+  }
+  activePopKey = key;
+  activeVocabId = vocabId;
+  pendingPlainWord = null;
+  document.getElementById('vm-word').textContent = entry.word;
+  document.getElementById('vm-pron-short').textContent = shortPronHint(entry.pron);
+  document.getElementById('vm-meaning-line').textContent = entry.meaning;
+  document.getElementById('vm-meaning-line').classList.remove('hidden');
+  document.getElementById('btn-toggle-save-vocab').classList.remove('hidden');
+  document.getElementById('vm-dict-links').classList.add('hidden');
+  document.getElementById('vm-dict-links').classList.remove('flex');
+  document.getElementById('vm-curated-naver').href = `https://en.dict.naver.com/#/search?query=${encodeURIComponent(entry.word)}`;
+  document.getElementById('vm-pos').textContent = entry.pos || '단어';
+  document.getElementById('vm-ref').textContent = entry.ref || '';
+  document.getElementById('vm-confusing').textContent = entry.confusing || '별도 메모가 없습니다.';
+  const exBox = document.getElementById('vm-example-box');
+  if (entry.exampleEn) {
+    document.getElementById('vm-example-en').textContent = entry.exampleEn;
+    document.getElementById('vm-example-ko').textContent = entry.exampleKo || '';
+    exBox.classList.remove('hidden');
+  } else exBox.classList.add('hidden');
+  populateVerseContext(verseId);
+  syncVocabModalButtons();
+  applyPopoverStep(1);
+  document.getElementById('vocab-modal').classList.remove('is-hidden');
+  refreshIcons();
+}
+
+function openPlainWordModal(word, verseId) {
+  const cleanWord = String(word || '').trim();
+  if (!cleanWord) return;
+  const key = `p:${cleanWord.toLowerCase()}:${verseId || ''}`;
+  const isOpen = !document.getElementById('vocab-modal').classList.contains('is-hidden');
+  if (isOpen && activePopKey === key) {
+    applyPopoverStep(popStep >= 3 ? 1 : popStep + 1);
+    return;
+  }
+  activePopKey = key;
+  activeVocabId = null;
+  pendingPlainWord = cleanWord;
+  document.getElementById('vm-word').textContent = cleanWord;
+  document.getElementById('vm-pron-short').textContent = '';
+  document.getElementById('vm-meaning-line').classList.add('hidden');
+  document.getElementById('btn-toggle-save-vocab').classList.add('hidden');
+  const dl = document.getElementById('vm-dict-links');
+  dl.classList.remove('hidden');
+  dl.classList.add('flex');
+  const enc = encodeURIComponent(cleanWord);
+  document.getElementById('vm-link-naver').href = `https://en.dict.naver.com/#/search?query=${enc}`;
+  document.getElementById('vm-link-google').href = `https://www.google.com/search?q=${enc}+%EB%9C%BB`;
+  document.getElementById('vm-custom-meaning').value = '';
+  document.getElementById('vm-custom-note').value = '';
+  populateVerseContext(verseId);
+  applyPopoverStep(1);
+  document.getElementById('vocab-modal').classList.remove('is-hidden');
+  refreshIcons();
+}
+
+function syncVocabModalButtons() {
+  if (!activeVocabId) return;
+  const isSaved = state.savedVocabIds.includes(activeVocabId);
+  const saveBtn = document.getElementById('btn-toggle-save-vocab');
+  saveBtn.innerHTML = isSaved ? `<i data-lucide="bookmark-check" class="h-3.5 w-3.5"></i><span>저장됨</span>` : `<i data-lucide="bookmark-plus" class="h-3.5 w-3.5"></i><span>단어장</span>`;
+  saveBtn.style.backgroundColor = isSaved ? 'var(--accent-soft)' : 'var(--bg-subtle)';
+  saveBtn.style.color = isSaved ? 'var(--accent)' : 'var(--text)';
+  saveBtn.style.borderColor = isSaved ? 'var(--accent)' : 'var(--border)';
+  const isReview = state.mastery[activeVocabId] === 'review';
+  const revBtn = document.getElementById('btn-mark-review-vocab');
+  revBtn.textContent = isReview ? '복습 표시됨' : '다시 보기 표시';
+  revBtn.style.borderColor = isReview ? 'var(--vocab-border)' : 'var(--border)';
+  revBtn.style.backgroundColor = isReview ? 'var(--vocab-bg)' : 'var(--bg-subtle)';
+  revBtn.style.color = isReview ? 'var(--vocab-text)' : 'var(--text)';
+  refreshIcons();
+}
+
+function closeVocabModal() {
+  document.getElementById('vocab-modal').classList.add('is-hidden');
+  activeVocabId = null;
+  pendingPlainWord = null;
+  activePopKey = null;
+  popStep = 1;
+}
+
+// =========================================================================
+// VOCAB, REVIEW, ADD TABS
+// =========================================================================
+function renderVocabTab() {
+  document.getElementById('vocab-count-badge').textContent = `${state.savedVocabIds.length}개 저장됨`;
+  document.querySelectorAll('.vocab-filter-btn').forEach(btn => {
+    const active = btn.dataset.vocabFilter === vocabFilter;
+    btn.style.borderColor = active ? 'var(--accent)' : 'var(--border)';
+    btn.style.backgroundColor = active ? 'var(--accent)' : 'var(--bg-elevated)';
+    btn.style.color = active ? 'var(--accent-text)' : 'var(--text)';
+  });
+  const q = vocabQuery.trim().toLowerCase();
+  let items = Object.values(getAllVocabMap());
+  if (vocabFilter === 'saved') items = items.filter(w => state.savedVocabIds.includes(w.id));
+  else if (vocabFilter === 'review') items = items.filter(w => state.mastery[w.id] === 'review');
+  if (q) items = items.filter(w => w.word.toLowerCase().includes(q) || w.meaning.toLowerCase().includes(q) || (w.confusing || '').toLowerCase().includes(q) || (w.ref || '').toLowerCase().includes(q));
+  const listEl = document.getElementById('vocab-list');
+  if (!items.length) {
+    listEl.innerHTML = `<div class="surface-card rounded-2xl p-8 text-center"><p class="text-sm font-semibold">표시할 단어가 없습니다</p><p class="mt-1 text-xs" style="color: var(--text-muted);">읽기 탭에서 아무 영어 단어든 눌러 저장해 보세요.</p></div>`;
+    return;
+  }
+  listEl.innerHTML = items.map(w => {
+    const isSaved = state.savedVocabIds.includes(w.id);
+    const mastery = state.mastery[w.id];
+    return `
+      <div class="surface-card rounded-2xl p-4">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0 cursor-pointer" data-vocab-id="${w.id}">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-en text-lg font-semibold">${escapeHtml(w.word)}</span>
+              <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--bg-subtle); color: var(--text-muted);">${escapeHtml(w.ref || '')}</span>
+              ${mastery === 'known' ? `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--done-bg); color: var(--done-text);">알고 있음</span>` : ''}
+              ${mastery === 'review' ? `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--warn-bg); color: var(--warn-text);">다시 보기</span>` : ''}
+            </div>
+            <p class="mt-0.5 text-[11px]" style="color: var(--text-soft);">${escapeHtml(w.pron || '')} · ${escapeHtml(w.pos || '')}</p>
+            <p class="mt-1.5 text-sm font-bold">${escapeHtml(w.meaning)}</p>
+          </div>
+          <button type="button" data-action="quick-save-vocab" data-vocab-id="${w.id}"
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
+            style="border-color: ${isSaved ? 'var(--accent)' : 'var(--border)'}; background-color: ${isSaved ? 'var(--accent-soft)' : 'var(--bg-subtle)'}; color: ${isSaved ? 'var(--accent)' : 'var(--text-soft)'};">
+            <i data-lucide="${isSaved ? 'bookmark-check' : 'bookmark-plus'}" class="h-4 w-4"></i>
+          </button>
+        </div>
+        <p class="mt-2 rounded-xl px-2.5 py-2 text-xs leading-relaxed" style="background-color: var(--bg-subtle); color: var(--text-muted);">${escapeHtml(w.confusing || '')}</p>
+      </div>
+    `;
+  }).join('');
+  refreshIcons();
+}
+
+function getReviewPool() {
+  const all = Object.values(getAllVocabMap());
+  if (reviewSource === 'saved') return all.filter(w => state.savedVocabIds.includes(w.id));
+  if (reviewSource === 'review') return all.filter(w => state.mastery[w.id] === 'review');
+  return all;
+}
+
+function renderReviewTab() {
+  const allCount = Object.keys(getAllVocabMap()).length;
+  const knownCount = Object.values(state.mastery).filter(v => v === 'known').length;
+  document.getElementById('mastery-summary').textContent = `숙지 ${knownCount}/${allCount}`;
+  document.querySelectorAll('.review-mode-btn').forEach(btn => {
+    const active = btn.dataset.reviewMode === reviewMode;
+    btn.classList.toggle('pill-active', active);
+    btn.style.backgroundColor = active ? '' : 'transparent';
+    btn.style.color = active ? '' : 'var(--text-muted)';
+  });
+  document.getElementById('flashcard-area').classList.toggle('hidden', reviewMode !== 'flashcard');
+  document.getElementById('quiz-area').classList.toggle('hidden', reviewMode !== 'quiz');
+  if (reviewMode === 'flashcard') renderFlashcard();
+  else { if (!quizState.list.length) initQuiz(); renderQuiz(); }
+  refreshIcons();
+}
+
+function renderFlashcard() {
+  const pool = getReviewPool();
+  const area = document.getElementById('flashcard-area');
+  if (!pool.length) {
+    area.innerHTML = `<div class="surface-card rounded-2xl p-8 text-center"><p class="text-sm font-semibold">복습할 단어가 없습니다</p></div>`;
+    return;
+  }
+  if (flashcardIndex >= pool.length) flashcardIndex = 0;
+  const card = pool[flashcardIndex];
+  area.innerHTML = `
+    <div class="flex items-center justify-between px-1 text-xs" style="color: var(--text-muted);">
+      <span class="font-semibold tabular-nums">${flashcardIndex + 1} / ${pool.length}</span>
+      <span>카드를 눌러 뜻 확인하기</span>
+    </div>
+    <div class="perspective">
+      <div id="fc-inner" class="flip-inner cursor-pointer ${flashcardFlipped ? 'is-flipped' : ''}">
+        <div class="flip-face surface-card flex flex-col items-center justify-center rounded-3xl p-6 text-center">
+          <span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style="background-color: var(--accent-soft); color: var(--accent);">${escapeHtml(card.ref || '')}</span>
+          <h3 class="font-en mt-5 text-3xl font-semibold">${escapeHtml(card.word)}</h3>
+          <p class="mt-2 text-xs" style="color: var(--text-soft);">${escapeHtml(card.pron || '')} · ${escapeHtml(card.pos || '')}</p>
+        </div>
+        <div class="flip-face flip-back surface-card flex flex-col justify-center rounded-3xl p-6">
+          <p class="text-[11px] font-semibold" style="color: var(--text-soft);">뜻</p>
+          <p class="mt-1 text-xl font-bold">${escapeHtml(card.meaning)}</p>
+          <p class="mt-3 rounded-xl p-3 text-xs leading-relaxed" style="background-color: var(--warn-bg); color: var(--warn-text);">${escapeHtml(card.confusing || '')}</p>
+        </div>
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-2.5">
+      <button type="button" id="btn-fc-review" class="flex items-center justify-center gap-1.5 rounded-2xl py-3 text-sm font-semibold" style="background-color: var(--warn-bg); color: var(--warn-text);">다시 보기</button>
+      <button type="button" id="btn-fc-known" class="flex items-center justify-center gap-1.5 rounded-2xl py-3 text-sm font-semibold" style="background-color: var(--done-bg); color: var(--done-text);">알고 있음</button>
+    </div>
+    <div class="flex items-center justify-between">
+      <button type="button" id="btn-fc-prev" class="btn-subtle rounded-xl px-4 py-2 text-xs font-semibold">이전</button>
+      <button type="button" id="btn-fc-next" class="btn-subtle rounded-xl px-4 py-2 text-xs font-semibold">다음</button>
+    </div>
+  `;
+  document.getElementById('fc-inner').addEventListener('click', () => { flashcardFlipped = !flashcardFlipped; document.getElementById('fc-inner').classList.toggle('is-flipped', flashcardFlipped); });
+  document.getElementById('btn-fc-prev').addEventListener('click', () => { flashcardIndex = (flashcardIndex - 1 + pool.length) % pool.length; flashcardFlipped = false; renderFlashcard(); });
+  document.getElementById('btn-fc-next').addEventListener('click', () => { flashcardIndex = (flashcardIndex + 1) % pool.length; flashcardFlipped = false; renderFlashcard(); });
+  document.getElementById('btn-fc-known').addEventListener('click', () => { state.mastery[card.id] = 'known'; saveState(); flashcardIndex = (flashcardIndex + 1) % pool.length; flashcardFlipped = false; renderReviewTab(); });
+  document.getElementById('btn-fc-review').addEventListener('click', () => { state.mastery[card.id] = 'review'; saveState(); flashcardIndex = (flashcardIndex + 1) % pool.length; flashcardFlipped = false; renderReviewTab(); });
+}
+
+function shuffle(arr) {
+  const c = [...arr];
+  for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; }
+  return c;
+}
+
+function initQuiz() {
+  const pool = getReviewPool();
+  const base = pool.length >= 4 ? pool : Object.values(getAllVocabMap());
+  quizState = { list: shuffle(base).slice(0, Math.min(8, base.length)).map(item => ({ ...item, _options: null })), index: 0, score: 0, answered: false, selected: null, finished: false };
+}
+
+function renderQuiz() {
+  const area = document.getElementById('quiz-area');
+  const allWords = Object.values(getAllVocabMap());
+  if (!allWords.length) return;
+  if (quizState.finished) {
+    area.innerHTML = `<div class="surface-card rounded-3xl p-7 text-center"><h3 class="text-lg font-bold">퀴즈 완료!</h3><p class="mt-1 text-2xl font-bold tabular-nums" style="color: var(--accent);">${quizState.score} / ${quizState.list.length}</p><button id="btn-quiz-restart" type="button" class="btn-primary mt-5 rounded-xl px-5 py-2.5 text-sm font-semibold">새 퀴즈</button></div>`;
+    document.getElementById('btn-quiz-restart').addEventListener('click', () => { initQuiz(); renderQuiz(); });
+    return;
+  }
+  const current = quizState.list[quizState.index];
+  if (!current._options) current._options = shuffle([current, ...shuffle(allWords.filter(w => w.id !== current.id)).slice(0, 3)]);
+  area.innerHTML = `
+    <div class="surface-card space-y-4 rounded-3xl p-5">
+      <div class="flex items-center justify-between text-xs" style="color: var(--text-muted);">
+        <span>문항 ${quizState.index + 1} / ${quizState.list.length}</span>
+        <span style="color: var(--accent);">점수 ${quizState.score}</span>
+      </div>
+      <div class="rounded-2xl p-4 text-center" style="background-color: var(--bg-subtle);">
+        <h3 class="font-en text-2xl font-semibold">${escapeHtml(current.word)}</h3>
+        <p class="mt-1 text-xs" style="color: var(--text-muted);">${escapeHtml(current.pron || '')}</p>
+      </div>
+      <div class="space-y-2">
+        ${current._options.map(opt => {
+          let st = 'border-color: var(--border); background-color: var(--bg-elevated); color: var(--text);';
+          if (quizState.answered) {
+            if (opt.id === current.id) st = 'border-color: var(--done-text); background-color: var(--done-bg); color: var(--done-text);';
+            else if (opt.id === quizState.selected) st = 'border-color: var(--warn-text); background-color: var(--warn-bg); color: var(--warn-text);';
+          }
+          return `<button type="button" data-quiz-opt="${opt.id}" ${quizState.answered ? 'disabled' : ''} class="w-full rounded-xl border px-4 py-3 text-left text-sm font-medium" style="${st}">${escapeHtml(opt.meaning)}</button>`;
+        }).join('')}
+      </div>
+      ${quizState.answered ? `<button id="btn-quiz-next" type="button" class="btn-primary w-full rounded-xl py-2.5 text-sm font-semibold">${quizState.index + 1 >= quizState.list.length ? '결과 보기' : '다음 문제'}</button>` : ''}
+    </div>
+  `;
+  area.querySelectorAll('[data-quiz-opt]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (quizState.answered) return;
+      quizState.answered = true;
+      quizState.selected = btn.dataset.quizOpt;
+      if (btn.dataset.quizOpt === current.id) { quizState.score++; state.mastery[current.id] = 'known'; }
+      else state.mastery[current.id] = 'review';
+      saveState(); renderQuiz();
+    });
+  });
+  const nb = document.getElementById('btn-quiz-next');
+  if (nb) nb.addEventListener('click', () => {
+    if (quizState.index + 1 >= quizState.list.length) quizState.finished = true;
+    else { quizState.index++; quizState.answered = false; quizState.selected = null; }
+    renderQuiz();
+  });
+}
+
+function renderAddTab() {
+  const listEl = document.getElementById('custom-list');
+  document.getElementById('custom-count').textContent = `${state.customPassages.length}개`;
+  if (!state.customPassages.length) {
+    listEl.innerHTML = `<div class="surface-card rounded-2xl p-6 text-center text-xs" style="color: var(--text-muted);">아직 추가한 커스텀 구절이 없습니다.</div>`;
+    return;
+  }
+  listEl.innerHTML = state.customPassages.map(p => {
+    const v = p.verses[0] || {};
+    return `
+      <div class="surface-card flex items-start justify-between gap-2 rounded-2xl p-4">
+        <div class="min-w-0">
+          <h4 class="font-ko-serif text-sm font-bold">${escapeHtml(p.title)}</h4>
+          <p class="font-en mt-1 line-clamp-2 text-xs" style="color: var(--text-muted);">${escapeHtml(v.en || '')}</p>
+        </div>
+        <div class="flex shrink-0 gap-1">
+          <button type="button" data-open-custom="${escapeHtml(p.id)}" class="btn-subtle rounded-lg px-2.5 py-1.5 text-[11px] font-semibold">읽기</button>
+          <button type="button" data-delete-custom="${escapeHtml(p.id)}" class="flex h-7 w-7 items-center justify-center rounded-lg" style="background-color: var(--warn-bg); color: var(--warn-text);"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>
+        </div>
+      </div>
+    `;
+  }).join('');
+  refreshIcons();
+}
+
+// =========================================================================
+// DUAL KOREAN & ENGLISH BYOT TRANSLATION MANAGER (IndexedDB)
+// =========================================================================
+function setActiveBadge(btn, badge, isActive) {
+  if (!btn || !badge) return;
+  btn.style.borderColor = isActive ? 'var(--accent)' : 'var(--border)';
+  btn.style.backgroundColor = isActive ? 'var(--accent-soft)' : 'var(--bg-elevated)';
+  badge.textContent = isActive ? '사용 중' : '선택';
+  badge.style.backgroundColor = isActive ? 'var(--done-bg)' : 'var(--bg-subtle)';
+  badge.style.color = isActive ? 'var(--done-text)' : 'var(--text-muted)';
+}
+
+function renderLocalTranslationsUI() {
+  const koId = state.activeKoTranslationId || 'krv';
+  const enId = state.activeEnTranslationId || 'web';
+  const metas = state.localTranslationsMeta || [];
+
+  setActiveBadge(document.getElementById('btn-trans-krv'), document.getElementById('badge-trans-krv'), koId === 'krv');
+  setActiveBadge(document.getElementById('btn-trans-web'), document.getElementById('badge-trans-web'), enId === 'web');
+
+  // Dedicated 새번역 slot
+  const rnksvMeta = metas.find(m => m.id === 'slot-rnksv');
+  document.getElementById('badge-slot-rnksv').textContent = rnksvMeta ? (koId === 'slot-rnksv' ? '사용 중' : `${rnksvMeta.count}절 연동됨`) : '미연동';
+  document.getElementById('btn-use-slot-rnksv').classList.toggle('hidden', !rnksvMeta);
+  document.getElementById('btn-del-slot-rnksv').classList.toggle('hidden', !rnksvMeta);
+
+  // Dedicated ESV slot
+  const esvMeta = metas.find(m => m.id === 'slot-esv');
+  document.getElementById('badge-slot-esv').textContent = esvMeta ? (enId === 'slot-esv' ? '사용 중' : `${esvMeta.count}절 연동됨`) : '미연동';
+  document.getElementById('btn-use-slot-esv').classList.toggle('hidden', !esvMeta);
+  document.getElementById('btn-del-slot-esv').classList.toggle('hidden', !esvMeta);
+
+  // Other custom local translations
+  const others = metas.filter(m => m.id !== 'slot-rnksv' && m.id !== 'slot-esv');
+  document.getElementById('local-translations-list').innerHTML = others.map(tr => {
+    const isActive = (tr.lang === 'en' ? enId : koId) === tr.id;
+    return `
+      <div class="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
+        style="border-color: ${isActive ? 'var(--accent)' : 'var(--border)'}; background-color: ${isActive ? 'var(--accent-soft)' : 'var(--bg-elevated)'};">
+        <button type="button" data-select-trans="${escapeHtml(tr.id)}" data-trans-lang="${tr.lang}" class="min-w-0 flex-1 text-left">
+          <div class="truncate font-bold">${escapeHtml(tr.name)} <span class="font-normal opacity-75">(${tr.lang === 'en' ? '영어' : '한글'} · 로컬)</span></div>
+          <div class="text-[10px]" style="color: var(--text-muted);">${tr.count}절 · IndexedDB</div>
+        </button>
+        <button type="button" data-delete-trans="${escapeHtml(tr.id)}" class="flex h-6 w-6 items-center justify-center rounded-lg" style="background-color: var(--warn-bg); color: var(--warn-text);"><i data-lucide="trash-2" class="h-3 w-3"></i></button>
+      </div>
+    `;
+  }).join('');
+  refreshIcons();
+}
+
+function importByotFile(file, fixedSlot = null) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      const parsed = JSON.parse(String(reader.result));
+      const versesObj = (parsed.verses && typeof parsed.verses === 'object') ? parsed.verses : parsed;
+      if (!versesObj || typeof versesObj !== 'object' || Object.keys(versesObj).length === 0) throw new Error('empty');
+      const id = fixedSlot ? fixedSlot.id : `local-${Date.now()}`;
+      const lang = fixedSlot ? fixedSlot.lang : (parsed.lang === 'en' ? 'en' : 'ko');
+      const name = fixedSlot ? fixedSlot.name : String(parsed.name || file.name.replace(/\.json$/i, '') || '로컬 번역본').trim();
+      const count = Object.keys(versesObj).length;
+      await idbPutTranslation({ id, name, lang, verses: versesObj, addedAt: new Date().toISOString() });
+      state.localTranslationsMeta = (state.localTranslationsMeta || []).filter(m => m.id !== id);
+      state.localTranslationsMeta.push({ id, name, lang, count, addedAt: new Date().toISOString() });
+      if (lang === 'en') state.activeEnTranslationId = id;
+      else state.activeKoTranslationId = id;
+      saveState();
+      renderLocalTranslationsUI();
+      renderReadingTab();
+      showToast(`"${name}" (${count}절)을 이 기기에 저장했습니다.`);
+    } catch (err) {
+      showToast('올바른 번역본 JSON 형식이 아닙니다.');
+    }
+  };
+  reader.readAsText(file);
+}
+
+// =========================================================================
+// EXPORT / IMPORT / CONTACT
+// =========================================================================
+function exportDataJson() {
+  const payload = { app: 'bible-selah', exportedAt: new Date().toISOString(), data: state };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `bible-selah-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('JSON 백업 파일을 내보냈습니다.');
+}
+
+function handleImportFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result));
+      const incoming = (parsed.data && typeof parsed.data === 'object') ? parsed.data : parsed;
+      state = { ...structuredClone(defaultState), ...incoming };
+      saveState();
+      applyThemeAndTypography();
+      switchTab(state.activeTab || 'read');
+      showToast('학습 데이터를 복원했습니다.');
+    } catch (err) {
+      showToast('올바른 JSON 백업 파일이 아닙니다.');
+    }
+  };
+  reader.readAsText(file);
+}
+
+function openContactModal(defaultCategory) {
+  document.getElementById('settings-modal').classList.add('hidden');
+  document.getElementById('settings-modal').classList.remove('flex');
+  if (defaultCategory) document.getElementById('contact-category').value = defaultCategory;
+  document.getElementById('contact-email-display').textContent = CONTACT_EMAIL;
+  const m = document.getElementById('contact-modal');
+  m.classList.remove('hidden');
+  m.classList.add('flex');
+  refreshIcons();
+}
+
+function closeContactModal() {
+  const m = document.getElementById('contact-modal');
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+}
+
+function copyTextFallback(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
+  }
+  return Promise.resolve(legacyCopy(text));
+}
+
+function legacyCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+}
+
+// =========================================================================
+// EVENT BINDINGS
+// =========================================================================
+document.querySelectorAll('.nav-tab').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+
+// Book & Chapter Navigator
+document.getElementById('btn-pick-book').addEventListener('click', () => {
+  renderBooksCatalogModal();
+  const m = document.getElementById('books-modal');
+  m.classList.remove('hidden');
+  m.classList.add('flex');
+});
+document.getElementById('nav-chapter-select').addEventListener('change', (e) => {
+  navigateToBookChapter(state.activeBookId, Number(e.target.value));
+});
+document.getElementById('btn-prev-chapter').addEventListener('click', () => {
+  const ctx = getActiveChapterContext();
+  if (ctx && !ctx.isCustom && ctx.chapterNum > 1) navigateToBookChapter(ctx.bookId, ctx.chapterNum - 1);
+});
+document.getElementById('btn-next-chapter').addEventListener('click', () => {
+  const ctx = getActiveChapterContext();
+  if (ctx && !ctx.isCustom && ctx.chapterNum < ctx.totalChapters) navigateToBookChapter(ctx.bookId, ctx.chapterNum + 1);
+});
+document.querySelectorAll('[data-quick-jump]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const [bid, ch] = btn.dataset.quickJump.split(':');
+    navigateToBookChapter(bid, Number(ch));
+  });
+});
+
+// 66-book modal
+document.getElementById('btn-open-books').addEventListener('click', () => {
+  renderBooksCatalogModal();
+  const m = document.getElementById('books-modal');
+  m.classList.remove('hidden');
+  m.classList.add('flex');
+});
+document.getElementById('btn-close-books').addEventListener('click', () => {
+  const m = document.getElementById('books-modal');
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+});
+document.getElementById('books-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'books-modal') { e.currentTarget.classList.add('hidden'); e.currentTarget.classList.remove('flex'); }
+});
+document.querySelectorAll('.book-tab-btn').forEach(btn => btn.addEventListener('click', () => { bookModalTab = btn.dataset.bookTab; renderBooksCatalogModal(); }));
+document.getElementById('books-catalog-list').addEventListener('click', (e) => {
+  const tb = e.target.closest('[data-toggle-book]');
+  if (tb) { toggleWholeBookRead(tb.dataset.toggleBook); renderBooksCatalogModal(); if (state.activeTab === 'read') renderReadingTab(); return; }
+  const db = e.target.closest('[data-open-drawer]');
+  if (db) { drawerBookId = (drawerBookId === db.dataset.openDrawer) ? null : db.dataset.openDrawer; renderBooksCatalogModal(); }
+});
+document.getElementById('bcd-close').addEventListener('click', () => { drawerBookId = null; renderBooksCatalogModal(); });
+document.getElementById('bcd-toggle-all').addEventListener('click', () => { if (!drawerBookId) return; toggleWholeBookRead(drawerBookId); renderBooksCatalogModal(); if (state.activeTab === 'read') renderReadingTab(); });
+document.getElementById('bcd-open-read').addEventListener('click', async () => {
+  if (!drawerBookId) return;
+  const m = document.getElementById('books-modal');
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+  await navigateToBookChapter(drawerBookId, 1);
+});
+document.getElementById('bcd-grid').addEventListener('click', (e) => {
+  const cb = e.target.closest('[data-drawer-ch]');
+  if (!cb || !drawerBookId) return;
+  toggleSingleChapterRead(drawerBookId, Number(cb.dataset.drawerCh));
+  renderBooksCatalogModal();
+  if (state.activeTab === 'read') renderReadingTab();
+});
+
+// Theme / settings / layout / font
+document.getElementById('btn-theme-cycle').addEventListener('click', () => {
+  const order = ['sepia', 'light', 'dark'];
+  state.theme = order[(order.indexOf(state.theme) + 1) % order.length];
+  saveState(); applyThemeAndTypography();
+});
+document.getElementById('btn-open-settings').addEventListener('click', () => {
+  renderLocalTranslationsUI();
+  const m = document.getElementById('settings-modal');
+  m.classList.remove('hidden'); m.classList.add('flex');
+});
+document.getElementById('btn-meta-translation').addEventListener('click', () => {
+  renderLocalTranslationsUI();
+  const m = document.getElementById('settings-modal');
+  m.classList.remove('hidden'); m.classList.add('flex');
+});
+document.getElementById('btn-close-settings').addEventListener('click', () => {
+  const m = document.getElementById('settings-modal');
+  m.classList.add('hidden'); m.classList.remove('flex');
+});
+document.getElementById('settings-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'settings-modal') { e.currentTarget.classList.add('hidden'); e.currentTarget.classList.remove('flex'); }
+});
+document.querySelectorAll('.theme-choice-btn').forEach(btn => btn.addEventListener('click', () => { state.theme = btn.dataset.themeChoice; saveState(); applyThemeAndTypography(); }));
+document.querySelectorAll('.study-mode-btn').forEach(btn => btn.addEventListener('click', () => { state.studyMode = btn.dataset.studyMode; saveState(); applyThemeAndTypography(); renderReadingTab(); }));
+document.querySelectorAll('.layout-btn').forEach(btn => btn.addEventListener('click', () => { state.layout = btn.dataset.layout; saveState(); applyThemeAndTypography(); renderReadingTab(); }));
+document.querySelectorAll('.layout-modal-btn').forEach(btn => btn.addEventListener('click', () => { state.layout = btn.dataset.layoutModal; saveState(); applyThemeAndTypography(); renderReadingTab(); }));
+function setFontSize(val) { state.fontSize = Math.min(24, Math.max(14, Number(val))); saveState(); applyThemeAndTypography(); renderReadingTab(); }
+document.getElementById('btn-font-dec').addEventListener('click', () => setFontSize(state.fontSize - 1));
+document.getElementById('btn-font-inc').addEventListener('click', () => setFontSize(state.fontSize + 1));
+document.getElementById('settings-font-range').addEventListener('input', (e) => setFontSize(e.target.value));
+document.getElementById('toggle-vocab-highlights').addEventListener('change', (e) => { state.showHighlights = e.target.checked; saveState(); renderReadingTab(); });
+
+// Reading tab delegated interactions
+document.getElementById('tab-read').addEventListener('click', (e) => {
+  const vocabEl = e.target.closest('[data-vocab-id]');
+  if (vocabEl) {
+    const row = vocabEl.closest('[data-verse-row]') || vocabEl.closest('article');
+    const vid = row ? (row.dataset.verseRow || (row.querySelector('[data-verse-id]')?.dataset.verseId || '')) : '';
+    openVocabModal(vocabEl.dataset.vocabId, vid);
+    return;
+  }
+  const plainEl = e.target.closest('[data-plain-word]');
+  if (plainEl) {
+    const row = plainEl.closest('[data-verse-row]') || plainEl.closest('article');
+    const vid = row ? (row.dataset.verseRow || (row.querySelector('[data-verse-id]')?.dataset.verseId || '')) : '';
+    openPlainWordModal(plainEl.dataset.plainWord, vid);
+    return;
+  }
+  const actionBtn = e.target.closest('[data-action]');
+  if (!actionBtn) {
+    const verseRow = e.target.closest('[data-verse-row]');
+    if (verseRow && !e.target.closest('textarea, input, label, a, button')) {
+      const vid = verseRow.dataset.verseRow;
+      focusedVerseId = (focusedVerseId === vid) ? null : vid;
+      renderReadingTab();
+    }
+    return;
+  }
+  const verseId = actionBtn.dataset.verseId;
+  const action = actionBtn.dataset.action;
+  if (action === 'bookmark') {
+    if (state.bookmarkedVerses[verseId]) delete state.bookmarkedVerses[verseId];
+    else state.bookmarkedVerses[verseId] = true;
+    saveState(); renderReadingTab();
+  } else if (action === 'done') {
+    if (state.completedVerses[verseId]) delete state.completedVerses[verseId];
+    else state.completedVerses[verseId] = true;
+    saveState(); renderReadingTab();
+  } else if (action === 'toggle-grammar') {
+    openGrammarMap[verseId] = !openGrammarMap[verseId];
+    renderReadingTab();
+  }
+});
+
+const memoTimers = {};
+document.getElementById('verses-container').addEventListener('input', (e) => {
+  const ta = e.target.closest('[data-note-verse-id]');
+  if (!ta) return;
+  const vid = ta.dataset.noteVerseId;
+  state.notes[vid] = ta.value; saveState();
+  const ind = document.getElementById(`memo-saved-${vid}`);
+  if (ind) { ind.style.opacity = '1'; clearTimeout(memoTimers[vid]); memoTimers[vid] = setTimeout(() => { ind.style.opacity = '0'; }, 1200); }
+});
+
+// Popover bindings
+document.getElementById('btn-close-vocab').addEventListener('click', closeVocabModal);
+document.getElementById('vocab-modal').addEventListener('click', (e) => { if (e.target.id === 'vocab-modal') closeVocabModal(); });
+document.getElementById('btn-step-advance').addEventListener('click', () => applyPopoverStep(popStep >= 3 ? 1 : popStep + 1));
+document.querySelectorAll('[data-pop-step]').forEach(btn => btn.addEventListener('click', () => applyPopoverStep(Number(btn.dataset.popStep))));
+document.getElementById('btn-toggle-save-vocab').addEventListener('click', () => {
+  if (!activeVocabId) return;
+  const idx = state.savedVocabIds.indexOf(activeVocabId);
+  if (idx >= 0) { state.savedVocabIds.splice(idx, 1); showToast('단어장에서 제거했습니다.'); }
+  else { state.savedVocabIds.push(activeVocabId); showToast('단어장에 저장했습니다.'); }
+  saveState(); syncVocabModalButtons(); renderReadingTab(); if (state.activeTab === 'vocab') renderVocabTab();
+});
+document.getElementById('btn-mark-review-vocab').addEventListener('click', () => {
+  if (!activeVocabId) return;
+  if (state.mastery[activeVocabId] === 'review') delete state.mastery[activeVocabId];
+  else state.mastery[activeVocabId] = 'review';
+  saveState(); syncVocabModalButtons();
+});
+document.getElementById('vm-custom-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!pendingPlainWord) return;
+  const meaning = document.getElementById('vm-custom-meaning').value.trim();
+  const note = document.getElementById('vm-custom-note').value.trim();
+  if (!meaning) return;
+  const id = 'u-' + pendingPlainWord.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const ctx = getActiveChapterContext();
+  state.customVocab = state.customVocab || {};
+  state.customVocab[id] = { id, word: pendingPlainWord, pron: '내 추가 단어', pos: '사용자', ref: ctx ? ctx.title : '직접 추가', meaning, confusing: note || '직접 입력해 저장한 단어입니다.', exampleEn: '', exampleKo: '' };
+  if (!state.savedVocabIds.includes(id)) state.savedVocabIds.push(id);
+  saveState(); showToast(`"${pendingPlainWord}" 저장됨`); closeVocabModal(); renderReadingTab();
+});
+
+// Dual BYOT Translation Manager events
+document.getElementById('btn-trans-krv').addEventListener('click', () => { state.activeKoTranslationId = 'krv'; saveState(); renderLocalTranslationsUI(); renderReadingTab(); showToast('개역한글판으로 전환했습니다.'); });
+document.getElementById('btn-trans-web').addEventListener('click', () => { state.activeEnTranslationId = 'web'; saveState(); renderLocalTranslationsUI(); renderReadingTab(); showToast('WEB(영어)로 전환했습니다.'); });
+document.getElementById('btn-toggle-trans-sample').addEventListener('click', () => document.getElementById('trans-sample-json').classList.toggle('hidden'));
+document.getElementById('input-slot-rnksv').addEventListener('change', (e) => { importByotFile(e.target.files[0], { id: 'slot-rnksv', name: '새번역', lang: 'ko' }); e.target.value = ''; });
+document.getElementById('btn-use-slot-rnksv').addEventListener('click', async () => { await idbGetTranslation('slot-rnksv'); state.activeKoTranslationId = 'slot-rnksv'; saveState(); renderLocalTranslationsUI(); renderReadingTab(); showToast('새번역(로컬)으로 전환했습니다.'); });
+document.getElementById('btn-del-slot-rnksv').addEventListener('click', async () => { await idbDeleteTranslation('slot-rnksv'); state.localTranslationsMeta = (state.localTranslationsMeta || []).filter(m => m.id !== 'slot-rnksv'); if (state.activeKoTranslationId === 'slot-rnksv') state.activeKoTranslationId = 'krv'; saveState(); renderLocalTranslationsUI(); renderReadingTab(); showToast('새번역 로컬 파일을 삭제했습니다.'); });
+document.getElementById('input-slot-esv').addEventListener('change', (e) => { importByotFile(e.target.files[0], { id: 'slot-esv', name: 'ESV', lang: 'en' }); e.target.value = ''; });
+document.getElementById('btn-use-slot-esv').addEventListener('click', async () => { await idbGetTranslation('slot-esv'); state.activeEnTranslationId = 'slot-esv'; saveState(); renderLocalTranslationsUI(); renderReadingTab(); showToast('ESV(로컬)로 전환했습니다.'); });
+document.getElementById('btn-del-slot-esv').addEventListener('click', async () => { await idbDeleteTranslation('slot-esv'); state.localTranslationsMeta = (state.localTranslationsMeta || []).filter(m => m.id !== 'slot-esv'); if (state.activeEnTranslationId === 'slot-esv') state.activeEnTranslationId = 'web'; saveState(); renderLocalTranslationsUI(); renderReadingTab(); showToast('ESV 로컬 파일을 삭제했습니다.'); });
+document.getElementById('input-local-trans').addEventListener('change', (e) => { importByotFile(e.target.files[0], null); e.target.value = ''; });
+document.getElementById('local-translations-list').addEventListener('click', async (e) => {
+  const db = e.target.closest('[data-delete-trans]');
+  if (db) {
+    const id = db.dataset.deleteTrans;
+    await idbDeleteTranslation(id);
+    state.localTranslationsMeta = (state.localTranslationsMeta || []).filter(m => m.id !== id);
+    if (state.activeKoTranslationId === id) state.activeKoTranslationId = 'krv';
+    if (state.activeEnTranslationId === id) state.activeEnTranslationId = 'web';
+    saveState(); renderLocalTranslationsUI(); renderReadingTab(); return;
+  }
+  const sb = e.target.closest('[data-select-trans]');
+  if (sb) {
+    const id = sb.dataset.selectTrans;
+    await idbGetTranslation(id);
+    if (sb.dataset.transLang === 'en') state.activeEnTranslationId = id;
+    else state.activeKoTranslationId = id;
+    saveState(); renderLocalTranslationsUI(); renderReadingTab();
+  }
+});
+
+// Vocab / Review / Add events
+document.querySelectorAll('.vocab-filter-btn').forEach(btn => btn.addEventListener('click', () => { vocabFilter = btn.dataset.vocabFilter; renderVocabTab(); }));
+document.getElementById('vocab-search').addEventListener('input', (e) => { vocabQuery = e.target.value; renderVocabTab(); });
+document.getElementById('vocab-list').addEventListener('click', (e) => {
+  const sb = e.target.closest('[data-action="quick-save-vocab"]');
+  if (sb) {
+    const id = sb.dataset.vocabId; const idx = state.savedVocabIds.indexOf(id);
+    if (idx >= 0) state.savedVocabIds.splice(idx, 1); else state.savedVocabIds.push(id);
+    saveState(); renderVocabTab(); return;
+  }
+  const card = e.target.closest('[data-vocab-id]');
+  if (card) openVocabModal(card.dataset.vocabId, '');
+});
+document.querySelectorAll('.review-mode-btn').forEach(btn => btn.addEventListener('click', () => { reviewMode = btn.dataset.reviewMode; if (reviewMode === 'quiz') initQuiz(); renderReviewTab(); }));
+document.getElementById('review-source').addEventListener('change', (e) => { reviewSource = e.target.value; flashcardIndex = 0; flashcardFlipped = false; initQuiz(); renderReviewTab(); });
+document.getElementById('btn-fill-sample').addEventListener('click', () => {
+  document.getElementById('custom-ref').value = '로마서 12:2';
+  document.getElementById('custom-en').value = "Don't be conformed to this world, but be transformed by the renewing of your mind, so that you may prove what is the good, well-pleasing, and perfect will of God.";
+  document.getElementById('custom-ko').value = '너희는 이 세대를 본받지 말고 오직 마음을 새롭게 함으로 변화를 받아 하나님의 선하시고 기뻐하시고 온전하신 뜻이 무엇인지 분별하도록 하라';
+  document.getElementById('custom-grammar').value = 'be conformed (수동태) vs be transformed (근본적 변화), so that ~ may (목적절)';
+});
+document.getElementById('custom-verse-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const ref = document.getElementById('custom-ref').value.trim();
+  const en = document.getElementById('custom-en').value.trim();
+  const ko = document.getElementById('custom-ko').value.trim();
+  const grammar = document.getElementById('custom-grammar').value.trim();
+  const chunksRaw = (document.getElementById('custom-chunks')?.value || '').trim();
+  const parsedChunks = chunksRaw ? chunksRaw.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const p = l.split('|'); return { en: (p[0] || '').trim(), ko: (p[1] || '').trim() }; }).filter(c => c.en) : [];
+  if (!ref || !en || !ko) return;
+  const id = `custom-${Date.now()}`;
+  state.customPassages.unshift({ id, title: ref, enTitle: 'Custom Verse', category: '내 구절', focus: grammar ? '문법 메모 포함' : '직접 추가한 구절', verses: [{ id: `${id}-v1`, num: '절', en, ko, vocabIds: [], grammarTags: grammar ? [{ label: '사용자 문법 노트', tone: 'blue' }] : [], clauses: [], chunks: parsedChunks, grammarSegments: [], grammarNote: grammar }] });
+  state.activeBookId = id; saveState(); e.target.reset(); showToast(`"${ref}" 추가됨`); renderAddTab();
+});
+document.getElementById('custom-list').addEventListener('click', (e) => {
+  const ob = e.target.closest('[data-open-custom]');
+  if (ob) { state.activeBookId = ob.dataset.openCustom; saveState(); switchTab('read'); return; }
+  const db = e.target.closest('[data-delete-custom]');
+  if (db) { const id = db.dataset.deleteCustom; openConfirm('커스텀 구절 삭제', '삭제할까요?', () => { state.customPassages = state.customPassages.filter(p => p.id !== id); if (state.activeBookId === id) state.activeBookId = 'genesis'; saveState(); renderAddTab(); }); }
+});
+
+// Export / Import / Contact / Reset
+document.getElementById('btn-export-inline').addEventListener('click', exportDataJson);
+document.getElementById('btn-export-modal').addEventListener('click', exportDataJson);
+document.getElementById('input-import-inline').addEventListener('change', (e) => { handleImportFile(e.target.files[0]); e.target.value = ''; });
+document.getElementById('input-import-modal').addEventListener('change', (e) => { handleImportFile(e.target.files[0]); e.target.value = ''; });
+document.querySelectorAll('[data-open-contact]').forEach(btn => btn.addEventListener('click', () => openContactModal(btn.dataset.openContact)));
+document.getElementById('btn-close-contact').addEventListener('click', closeContactModal);
+document.getElementById('contact-modal').addEventListener('click', (e) => { if (e.target.id === 'contact-modal') closeContactModal(); });
+document.getElementById('contact-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const cat = document.getElementById('contact-category').value;
+  const subj = document.getElementById('contact-subject').value.trim();
+  const body = document.getElementById('contact-body').value.trim();
+  window.location.href = `mailto:${encodeURIComponent(CONTACT_EMAIL)}?subject=${encodeURIComponent(`[Bible Selah · ${cat}] ${subj}`)}&body=${encodeURIComponent(body)}`;
+});
+document.getElementById('btn-copy-email').addEventListener('click', () => copyTextFallback(CONTACT_EMAIL).then(() => showToast(`복사됨: ${CONTACT_EMAIL}`)));
+document.getElementById('btn-reset-request').addEventListener('click', () => {
+  openConfirm('학습 기록 초기화', '모든 학습 기록이 초기화됩니다.', () => {
+    state = structuredClone(defaultState); openGrammarMap = {}; focusedVerseId = null; saveState(); applyThemeAndTypography(); navigateToBookChapter('genesis', 1);
+    document.getElementById('settings-modal').classList.add('hidden'); document.getElementById('settings-modal').classList.remove('flex');
+  });
+});
+document.getElementById('confirm-cancel').addEventListener('click', closeConfirm);
+document.getElementById('confirm-ok').addEventListener('click', () => { const fn = pendingConfirmCallback; closeConfirm(); if (typeof fn === 'function') fn(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeVocabModal(); closeConfirm();
+    ['settings-modal', 'books-modal', 'contact-modal'].forEach(id => { const m = document.getElementById(id); m.classList.add('hidden'); m.classList.remove('flex'); });
+  }
+});
+
+// INIT
+applyThemeAndTypography();
+bootstrapData();
