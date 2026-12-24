@@ -27,6 +27,8 @@ const defaultState = {
   customPassages: [],
   customVocab: {},
   readChapters: {}, // { bookId: [1, 2, ...] }
+  completedRounds: 0, // 이전 완료 통독 수 (0이면 현재 1독 중)
+  readingHistory: [], // [{ id, round, date, note }]
   activeKoTranslationId: 'krv', // 'krv' | 'slot-rnksv' | local id
   activeEnTranslationId: 'web', // 'web' | 'slot-esv' | local id
   localTranslationsMeta: [] // [{ id, name, lang, count, addedAt }]
@@ -148,6 +150,7 @@ let pendingConfirmCallback = null;
 let bookModalTab = 'all';
 let drawerBookId = null;
 let drawerCheckMode = false;
+let roundHistoryOpen = false;
 
 // =========================================================================
 // DATA LOADING (Lazy per-book fetch for instant mobile startup)
@@ -681,10 +684,20 @@ function getTongdokStats() {
   return { totalCh, readCh, otRead, ntRead, completedBooks, totalBooks: books.length, pct };
 }
 
+function getCompletedRounds() {
+  const n = Number(state.completedRounds);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+}
+
+function getCurrentRound() {
+  return getCompletedRounds() + 1;
+}
+
 function updateOverallProgress() {
   const stats = getTongdokStats();
+  const curRound = getCurrentRound();
   document.getElementById('top-progress-bar').style.width = `${Math.min(100, stats.pct)}%`;
-  document.getElementById('header-subtitle').textContent = `전체 통독 ${stats.readCh}/${stats.totalCh}장 (${stats.pct}%)`;
+  document.getElementById('header-subtitle').textContent = `${curRound}독 중 · ${stats.readCh.toLocaleString()}/${stats.totalCh.toLocaleString()}장 (${stats.pct}%)`;
 }
 
 function toggleSingleChapterRead(bookId, chNum) {
@@ -1072,12 +1085,55 @@ function renderReadingTab() {
 function renderBooksCatalogModal() {
   const books = booksCatalog.books || [];
   const stats = getTongdokStats();
+  const prevRounds = getCompletedRounds();
+  const curRound = prevRounds + 1;
+  const history = Array.isArray(state.readingHistory) ? state.readingHistory : [];
 
+  document.getElementById('tongdok-current-round').textContent = `현재 ${curRound}독 중`;
+  document.getElementById('tongdok-prev-rounds').textContent = `${prevRounds}독`;
+  document.getElementById('tongdok-round-label').textContent = `${curRound}독 진행률`;
   document.getElementById('tongdok-chapters-text').textContent = `${stats.readCh.toLocaleString()} / ${stats.totalCh.toLocaleString()}장`;
   document.getElementById('tongdok-pct-text').textContent = `${stats.pct}%`;
   document.getElementById('tongdok-progress-bar').style.width = `${Math.min(100, stats.pct)}%`;
   document.getElementById('tongdok-books-text').textContent = `완료한 책 ${stats.completedBooks} / ${stats.totalBooks}권`;
   document.getElementById('tongdok-split-text').textContent = `구약 ${stats.otRead}장 · 신약 ${stats.ntRead}장`;
+
+  const histToggleBtn = document.getElementById('btn-toggle-round-history');
+  if (histToggleBtn) {
+    histToggleBtn.textContent = history.length ? `이전 기록 (${history.length})` : '이전 기록';
+    histToggleBtn.style.borderColor = roundHistoryOpen ? 'var(--accent)' : 'var(--border)';
+    histToggleBtn.style.color = roundHistoryOpen ? 'var(--accent)' : 'var(--text-muted)';
+  }
+
+  const histDrawer = document.getElementById('round-history-drawer');
+  if (histDrawer) {
+    histDrawer.classList.toggle('hidden', !roundHistoryOpen);
+    if (roundHistoryOpen) {
+      const finishBtn = document.getElementById('btn-finish-current-round');
+      if (finishBtn) finishBtn.textContent = `이번 ${curRound}독 완료 · ${curRound + 1}독 시작`;
+      const rhRoundInput = document.getElementById('rh-round');
+      if (rhRoundInput && !rhRoundInput.value) {
+        rhRoundInput.value = String(Math.max(1, prevRounds || 1));
+      }
+      const histListEl = document.getElementById('round-history-list');
+      if (!history.length) {
+        histListEl.innerHTML = `<p class="py-1 text-[11px]" style="color: var(--text-soft);">아직 등록된 이전 완독 기록이 없습니다. 아래에서 과거 통독 시기나 메모를 남길 수 있어요.</p>`;
+      } else {
+        const sorted = [...history].sort((a, b) => (Number(b.round) || 0) - (Number(a.round) || 0));
+        histListEl.innerHTML = sorted.map(item => `
+          <div class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px]" style="background-color: var(--bg-subtle);">
+            <div class="min-w-0">
+              <span class="font-bold" style="color: var(--accent);">${escapeHtml(String(item.round))}독 완료</span>
+              ${item.date ? `<span class="ml-1.5 tabular-nums" style="color: var(--text-muted);">${escapeHtml(item.date)}</span>` : ''}
+              ${item.note ? `<span class="ml-1.5" style="color: var(--text);">· ${escapeHtml(item.note)}</span>` : ''}
+            </div>
+            <button type="button" data-del-round-hist="${escapeHtml(item.id)}" aria-label="기록 삭제"
+              class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md" style="color: var(--warn-text);">×</button>
+          </div>
+        `).join('');
+      }
+    }
+  }
 
   document.querySelectorAll('.book-tab-btn').forEach(btn => {
     const active = btn.dataset.bookTab === bookModalTab;
@@ -1729,6 +1785,81 @@ document.getElementById('books-catalog-list').addEventListener('click', (e) => {
   const db = e.target.closest('[data-open-drawer]');
   if (db) { drawerBookId = (drawerBookId === db.dataset.openDrawer) ? null : db.dataset.openDrawer; renderBooksCatalogModal(); }
 });
+document.getElementById('btn-prev-rounds-dec').addEventListener('click', () => {
+  const next = Math.max(0, getCompletedRounds() - 1);
+  state.completedRounds = next;
+  saveState();
+  updateOverallProgress();
+  renderBooksCatalogModal();
+  showToast(`현재 ${next + 1}독 중으로 설정했습니다.`);
+});
+document.getElementById('btn-prev-rounds-inc').addEventListener('click', () => {
+  const next = Math.min(999, getCompletedRounds() + 1);
+  state.completedRounds = next;
+  saveState();
+  updateOverallProgress();
+  renderBooksCatalogModal();
+  showToast(`이전 완독 ${next}독 · 현재 ${next + 1}독 중`);
+});
+document.getElementById('btn-toggle-round-history').addEventListener('click', () => {
+  roundHistoryOpen = !roundHistoryOpen;
+  renderBooksCatalogModal();
+});
+document.getElementById('btn-finish-current-round').addEventListener('click', () => {
+  const curRound = getCurrentRound();
+  const stats = getTongdokStats();
+  openConfirm(
+    `${curRound}독 완료 기록`,
+    `현재 ${curRound}독(${stats.readCh}/${stats.totalCh}장)을 완료 기록으로 저장하고, 장 체크를 초기화해 ${curRound + 1}독을 새로 시작할까요?`,
+    () => {
+      state.readingHistory = Array.isArray(state.readingHistory) ? state.readingHistory : [];
+      state.readingHistory.push({
+        id: `rh-${Date.now()}`,
+        round: curRound,
+        date: new Date().toISOString().slice(0, 10),
+        note: stats.readCh >= stats.totalCh ? '66권 전체 완독' : `${stats.readCh}장 체크 후 완료`
+      });
+      state.completedRounds = curRound;
+      state.readChapters = {};
+      saveState();
+      updateOverallProgress();
+      renderBooksCatalogModal();
+      if (state.activeTab === 'read') renderReadingTab();
+      showToast(`${curRound}독 완독을 기록했습니다! 이제 ${curRound + 1}독 시작 🎉`);
+    }
+  );
+});
+document.getElementById('round-history-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const roundVal = Math.max(1, Math.min(999, Number(document.getElementById('rh-round').value) || 1));
+  const dateVal = document.getElementById('rh-date').value.trim();
+  const noteVal = document.getElementById('rh-note').value.trim();
+  state.readingHistory = Array.isArray(state.readingHistory) ? state.readingHistory : [];
+  state.readingHistory.push({
+    id: `rh-${Date.now()}`,
+    round: roundVal,
+    date: dateVal,
+    note: noteVal
+  });
+  if (roundVal > getCompletedRounds()) {
+    state.completedRounds = roundVal;
+  }
+  saveState();
+  e.target.reset();
+  updateOverallProgress();
+  renderBooksCatalogModal();
+  showToast(`${roundVal}독 완료 기록을 저장했습니다.`);
+});
+document.getElementById('round-history-list').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-del-round-hist]');
+  if (!btn) return;
+  const id = btn.dataset.delRoundHist;
+  state.readingHistory = (state.readingHistory || []).filter(item => item.id !== id);
+  saveState();
+  renderBooksCatalogModal();
+  showToast('통독 기록을 삭제했습니다.');
+});
+
 document.getElementById('bcd-close').addEventListener('click', () => { drawerBookId = null; drawerCheckMode = false; renderBooksCatalogModal(); });
 document.getElementById('bcd-toggle-all').addEventListener('click', () => { if (!drawerBookId) return; toggleWholeBookRead(drawerBookId); renderBooksCatalogModal(); if (state.activeTab === 'read') renderReadingTab(); });
 document.getElementById('bcd-check-mode').addEventListener('click', () => {
