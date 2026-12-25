@@ -7,6 +7,8 @@
 
 const CONTACT_EMAIL = "off.wooseok@gmail.com"; // ← 문의 수신 이메일 주소 (여기서 쉽게 변경 가능)
 const STORAGE_KEY = 'bible_selah_v1';
+const SYNC_CFG_KEY = 'bible_selah_sync_cfg_v1';
+const SYNC_GIST_FILENAME = 'bible-selah-sync.json';
 const IDB_NAME = 'bible_selah_byot_v1';
 const IDB_STORE = 'translations';
 
@@ -30,6 +32,7 @@ const defaultState = {
   readChapters: {}, // { bookId: [1, 2, ...] }
   completedRounds: 0, // 이전 완료 통독 수 (0이면 현재 1독 중)
   readingHistory: [], // [{ id, round, date, note }]
+  updatedAt: 0,
   activeKoTranslationId: 'krv', // 'krv' | 'slot-rnksv' | local id
   activeEnTranslationId: 'web', // 'web' | 'slot-esv' | local id
   localTranslationsMeta: [] // [{ id, name, lang, count, addedAt }]
@@ -49,11 +52,17 @@ function loadState() {
   }
 }
 
-function saveState() {
+function saveState(opts = {}) {
   try {
+    if (!opts.skipTimestamp) {
+      state.updatedAt = Date.now();
+    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (e) {
     // Ignore storage errors in restricted contexts
+  }
+  if (!opts.skipSync && typeof scheduleCloudPush === 'function') {
+    scheduleCloudPush();
   }
 }
 
@@ -253,7 +262,14 @@ async function bootstrapData() {
     }
 
     hideStatusBanner();
-    switchTab(state.activeTab || 'read');
+    switchTab(state.activeTab || 'read', { isInit: true });
+
+    // Check pairing hash (#selah-sync=...) and auto-pull from GitHub Gist if connected
+    const pairedNow = consumeSyncPairingHash();
+    renderSyncUi();
+    if (getSyncConfig()) {
+      syncWithCloud({ silent: !pairedNow });
+    }
   } catch (err) {
     showStatusBanner(
       `<strong>데이터 파일을 불러오지 못했습니다.</strong><br/>` +
@@ -950,10 +966,10 @@ function applyThemeAndTypography() {
   });
 }
 
-function switchTab(tab) {
+function switchTab(tab, opts = {}) {
   if (state.activeTab !== tab) stopSpeech();
   state.activeTab = tab;
-  saveState();
+  if (!opts.isInit) saveState();
   ['read', 'vocab', 'review', 'add'].forEach(t => {
     document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
   });
@@ -1863,6 +1879,376 @@ function importByotFile(file, fixedSlot = null) {
 }
 
 // =========================================================================
+// CROSS-DEVICE CLOUD SYNC (GitHub Private Gist · Zero Server · Smart Merge)
+// =========================================================================
+let syncInFlight = false;
+let syncPushTimer = null;
+let syncLastError = '';
+let qrLibPromise = null;
+
+function getSyncConfig() {
+  try {
+    const raw = localStorage.getItem(SYNC_CFG_KEY);
+    if (!raw) return null;
+    const cfg = JSON.parse(raw);
+    if (!cfg || !cfg.token || !cfg.gistId) return null;
+    return cfg;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveSyncConfig(cfg) {
+  try {
+    if (!cfg) localStorage.removeItem(SYNC_CFG_KEY);
+    else localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(cfg));
+  } catch (e) {}
+}
+
+function getSyncablePayload() {
+  const copy = structuredClone(state);
+  // Keep device-local BYOT copyright translations strictly on-device
+  delete copy.localTranslationsMeta;
+  delete copy.activeKoTranslationId;
+  delete copy.activeEnTranslationId;
+  return copy;
+}
+
+function mergeSyncedState(local, remote) {
+  if (!remote || typeof remote !== 'object') return local;
+  const localTs = Number(local.updatedAt) || 0;
+  const remoteTs = Number(remote.updatedAt) || 0;
+  const remoteWins = remoteTs >= localTs;
+  const primary = remoteWins ? remote : local;
+  const secondary = remoteWins ? local : remote;
+
+  const merged = {
+    ...structuredClone(defaultState),
+    ...primary,
+    // Always preserve this device's local IndexedDB BYOT translation bindings
+    localTranslationsMeta: local.localTranslationsMeta || [],
+    activeKoTranslationId: local.activeKoTranslationId || 'krv',
+    activeEnTranslationId: local.activeEnTranslationId || 'web',
+    updatedAt: Math.max(localTs, remoteTs)
+  };
+
+  // Union-merge additive collections so notes, custom passages, and past rounds are never lost
+  const histById = new Map();
+  for (const h of [...(secondary.readingHistory || []), ...(primary.readingHistory || [])]) {
+    if (h && h.id) histById.set(h.id, h);
+  }
+  merged.readingHistory = [...histById.values()];
+
+  const customById = new Map();
+  for (const p of [...(secondary.customPassages || []), ...(primary.customPassages || [])]) {
+    if (p && p.id) customById.set(p.id, p);
+  }
+  merged.customPassages = [...customById.values()];
+
+  merged.customVocab = { ...(secondary.customVocab || {}), ...(primary.customVocab || {}) };
+
+  const mergedNotes = { ...(secondary.notes || {}) };
+  for (const [k, v] of Object.entries(primary.notes || {})) {
+    if (v || !(k in mergedNotes)) mergedNotes[k] = v;
+  }
+  merged.notes = mergedNotes;
+
+  return merged;
+}
+
+function formatSyncTime(ts) {
+  if (!ts) return '동기화 대기 중';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 15) return '방금 동기화됨';
+  if (diffSec < 60) return `${diffSec}초 전 동기화됨`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}분 전 동기화됨`;
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} 동기화`;
+}
+
+function renderSyncUi() {
+  const cfg = getSyncConfig();
+  const headerBtn = document.getElementById('btn-sync-header');
+  const badge = document.getElementById('sync-status-badge');
+  const setupPanel = document.getElementById('sync-setup-panel');
+  const connPanel = document.getElementById('sync-connected-panel');
+
+  if (headerBtn) {
+    if (syncInFlight) {
+      headerBtn.innerHTML = `<i data-lucide="refresh-cw" class="h-4 w-4 animate-spin"></i>`;
+      headerBtn.style.color = 'var(--accent)';
+      headerBtn.style.borderColor = 'var(--accent)';
+      headerBtn.title = '동기화 중...';
+    } else if (cfg && !syncLastError) {
+      headerBtn.innerHTML = `<i data-lucide="cloud-check" class="h-4 w-4"></i>`;
+      headerBtn.style.color = 'var(--done-text)';
+      headerBtn.style.borderColor = 'var(--border)';
+      headerBtn.title = `동기화 연결됨 (${cfg.username || 'GitHub'}) · 클릭해 지금 동기화`;
+    } else if (cfg && syncLastError) {
+      headerBtn.innerHTML = `<i data-lucide="cloud-alert" class="h-4 w-4"></i>`;
+      headerBtn.style.color = 'var(--warn-text)';
+      headerBtn.style.borderColor = 'var(--warn-text)';
+      headerBtn.title = `동기화 오류: ${syncLastError}`;
+    } else {
+      headerBtn.innerHTML = `<i data-lucide="cloud" class="h-4 w-4"></i>`;
+      headerBtn.style.color = 'var(--text-soft)';
+      headerBtn.style.borderColor = 'var(--border)';
+      headerBtn.title = 'PC ↔ 핸드폰 동기화 설정';
+    }
+  }
+
+  if (badge && setupPanel && connPanel) {
+    if (cfg) {
+      setupPanel.classList.add('hidden');
+      connPanel.classList.remove('hidden');
+      badge.textContent = syncInFlight ? '동기화 중' : (syncLastError ? '오류' : '연결됨');
+      badge.style.backgroundColor = syncLastError ? 'var(--warn-bg)' : 'var(--done-bg)';
+      badge.style.color = syncLastError ? 'var(--warn-text)' : 'var(--done-text)';
+      const accEl = document.getElementById('sync-account-label');
+      const timeEl = document.getElementById('sync-last-time');
+      if (accEl) accEl.textContent = `${cfg.username ? '@' + cfg.username : 'GitHub'} · 비공개 Gist 연동 중`;
+      if (timeEl) timeEl.textContent = syncLastError ? `오류: ${syncLastError}` : formatSyncTime(cfg.lastSyncedAt);
+    } else {
+      setupPanel.classList.remove('hidden');
+      connPanel.classList.add('hidden');
+      document.getElementById('sync-qr-box')?.classList.add('hidden');
+      badge.textContent = '미연결';
+      badge.style.backgroundColor = 'var(--bg-subtle)';
+      badge.style.color = 'var(--text-soft)';
+    }
+  }
+  refreshIcons();
+}
+
+async function githubApiFetch(url, token, options = {}) {
+  const res = await fetch(url, {
+    ...options,
+    cache: 'no-store',
+    headers: {
+      'Accept': 'application/vnd.github+json',
+      'Authorization': `Bearer ${token}`,
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {})
+    }
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`HTTP ${res.status}${errText ? ': ' + errText.slice(0, 100) : ''}`);
+  }
+  return res.json();
+}
+
+async function connectGitHubSync(rawToken) {
+  const token = String(rawToken || '').trim();
+  if (!token) return;
+  syncInFlight = true;
+  syncLastError = '';
+  renderSyncUi();
+  try {
+    const user = await githubApiFetch('https://api.github.com/user', token);
+    const username = user.login || 'github-user';
+
+    // Look for an existing Bible Selah sync gist first
+    const gists = await githubApiFetch('https://api.github.com/gists?per_page=100', token);
+    let existing = Array.isArray(gists)
+      ? gists.find(g => g.files && g.files[SYNC_GIST_FILENAME])
+      : null;
+
+    let gistId = '';
+    if (existing) {
+      gistId = existing.id;
+    } else {
+      if (!state.updatedAt) {
+        state.updatedAt = Date.now();
+        saveState({ skipTimestamp: true, skipSync: true });
+      }
+      const payload = {
+        app: 'bible-selah',
+        version: 1,
+        data: getSyncablePayload()
+      };
+      const created = await githubApiFetch('https://api.github.com/gists', token, {
+        method: 'POST',
+        body: JSON.stringify({
+          description: 'Bible Selah — PC & Mobile Sync Data (Private)',
+          public: false,
+          files: {
+            [SYNC_GIST_FILENAME]: { content: JSON.stringify(payload) }
+          }
+        })
+      });
+      gistId = created.id;
+    }
+
+    saveSyncConfig({ token, gistId, username, lastSyncedAt: Date.now() });
+    syncInFlight = false;
+    await syncWithCloud({ silent: false });
+    showToast(`@${username} 클라우드 동기화가 연결되었습니다!`);
+  } catch (err) {
+    syncInFlight = false;
+    syncLastError = err.message || '토큰을 확인해 주세요';
+    renderSyncUi();
+    showToast('연결 실패: gist 권한이 있는 토큰인지 확인해 주세요.');
+  }
+}
+
+async function syncWithCloud(opts = {}) {
+  const cfg = getSyncConfig();
+  if (!cfg || syncInFlight) return;
+  syncInFlight = true;
+  syncLastError = '';
+  renderSyncUi();
+
+  try {
+    const gist = await githubApiFetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}`, cfg.token);
+    const fileObj = gist.files && gist.files[SYNC_GIST_FILENAME];
+    let remoteData = null;
+    if (fileObj && fileObj.content) {
+      try {
+        const parsed = JSON.parse(fileObj.content);
+        remoteData = (parsed && parsed.data && typeof parsed.data === 'object') ? parsed.data : parsed;
+      } catch (e) {}
+    }
+
+    const localTs = Number(state.updatedAt) || 0;
+    const remoteTs = remoteData ? (Number(remoteData.updatedAt) || 0) : 0;
+
+    if (remoteData && !opts.forcePush) {
+      const merged = mergeSyncedState(state, remoteData);
+      const changedLocally = remoteTs > localTs || JSON.stringify(getSyncablePayload()) !== JSON.stringify({ ...merged, localTranslationsMeta: undefined, activeKoTranslationId: undefined, activeEnTranslationId: undefined });
+      if (changedLocally) {
+        state = merged;
+        saveState({ skipTimestamp: true, skipSync: true });
+        if (!isCustomActive()) {
+          await ensureBookLoaded(state.activeBookId);
+        }
+        applyThemeAndTypography();
+        switchTab(state.activeTab || 'read', { isInit: true });
+      }
+    }
+
+    const needPush = opts.forcePush || !remoteData || (Number(state.updatedAt) || 0) > remoteTs;
+    if (needPush) {
+      const payload = {
+        app: 'bible-selah',
+        version: 1,
+        syncedAt: new Date().toISOString(),
+        data: getSyncablePayload()
+      };
+      await githubApiFetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}`, cfg.token, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          files: {
+            [SYNC_GIST_FILENAME]: { content: JSON.stringify(payload) }
+          }
+        })
+      });
+    }
+
+    cfg.lastSyncedAt = Date.now();
+    saveSyncConfig(cfg);
+    syncInFlight = false;
+    renderSyncUi();
+    if (!opts.silent) showToast('PC ↔ 핸드폰 동기화 완료 ✓');
+  } catch (err) {
+    syncInFlight = false;
+    syncLastError = err.message || '네트워크 오류';
+    renderSyncUi();
+    if (!opts.silent) showToast('동기화 중 오류가 발생했습니다.');
+  }
+}
+
+function scheduleCloudPush() {
+  if (!getSyncConfig()) return;
+  clearTimeout(syncPushTimer);
+  syncPushTimer = setTimeout(() => {
+    syncWithCloud({ silent: true, forcePush: false });
+  }, 2000);
+}
+
+function buildPairingUrl() {
+  const cfg = getSyncConfig();
+  if (!cfg) return '';
+  const encoded = btoa(unescape(encodeURIComponent(JSON.stringify({
+    t: cfg.token,
+    g: cfg.gistId,
+    u: cfg.username || ''
+  }))));
+  return `${window.location.origin}${window.location.pathname}#selah-sync=${encoded}`;
+}
+
+function consumeSyncPairingHash() {
+  const hash = window.location.hash || '';
+  if (!hash.startsWith('#selah-sync=')) return false;
+  try {
+    const rawB64 = hash.slice('#selah-sync='.length);
+    const decoded = JSON.parse(decodeURIComponent(escape(atob(rawB64))));
+    if (decoded && decoded.t && decoded.g) {
+      saveSyncConfig({
+        token: decoded.t,
+        gistId: decoded.g,
+        username: decoded.u || '',
+        lastSyncedAt: 0
+      });
+      // Immediately scrub token hash from URL bar & browser history
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      showToast('핸드폰 클라우드 동기화가 연결되었습니다! 기록을 불러오는 중...');
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+function loadQrLib() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  if (qrLibPromise) return qrLibPromise;
+  qrLibPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+    s.onload = () => resolve(window.qrcode);
+    s.onerror = () => reject(new Error('QR 라이브러리 로드 실패'));
+    document.head.appendChild(s);
+  });
+  return qrLibPromise;
+}
+
+async function togglePairingQr() {
+  const box = document.getElementById('sync-qr-box');
+  const canvasEl = document.getElementById('sync-qr-canvas');
+  if (!box || !canvasEl) return;
+  if (!box.classList.contains('hidden')) {
+    box.classList.add('hidden');
+    return;
+  }
+  const url = buildPairingUrl();
+  if (!url) return;
+  box.classList.remove('hidden');
+  canvasEl.innerHTML = `<span class="text-[11px] text-neutral-500">QR 생성 중...</span>`;
+  try {
+    const qrcode = await loadQrLib();
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    canvasEl.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    const svg = canvasEl.querySelector('svg');
+    if (svg) { svg.style.width = '188px'; svg.style.height = '188px'; }
+  } catch (err) {
+    canvasEl.innerHTML = `<span class="text-[11px] text-red-600">QR 생성 실패 · 위 "연결 링크 복사"를 사용해 주세요.</span>`;
+  }
+}
+
+// Auto-pull when returning to tab / unlocking phone (> 15s since last sync)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const cfg = getSyncConfig();
+  if (!cfg) return;
+  if (Date.now() - (cfg.lastSyncedAt || 0) > 15000) {
+    syncWithCloud({ silent: true });
+  }
+});
+
+// =========================================================================
 // EXPORT / IMPORT / CONTACT
 // =========================================================================
 function exportDataJson() {
@@ -2093,8 +2479,43 @@ document.getElementById('btn-theme-cycle').addEventListener('click', () => {
 });
 document.getElementById('btn-open-settings').addEventListener('click', () => {
   renderLocalTranslationsUI();
+  renderSyncUi();
   const m = document.getElementById('settings-modal');
   m.classList.remove('hidden'); m.classList.add('flex');
+});
+document.getElementById('btn-sync-header').addEventListener('click', () => {
+  if (getSyncConfig()) {
+    syncWithCloud({ silent: false });
+  } else {
+    renderLocalTranslationsUI();
+    renderSyncUi();
+    const m = document.getElementById('settings-modal');
+    m.classList.remove('hidden'); m.classList.add('flex');
+    document.getElementById('settings-sync-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+});
+document.getElementById('sync-connect-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = document.getElementById('sync-token-input');
+  const token = input.value.trim();
+  if (!token) return;
+  await connectGitHubSync(token);
+  input.value = '';
+});
+document.getElementById('btn-sync-now').addEventListener('click', () => syncWithCloud({ silent: false }));
+document.getElementById('btn-sync-show-qr').addEventListener('click', togglePairingQr);
+document.getElementById('btn-sync-copy-link').addEventListener('click', () => {
+  const url = buildPairingUrl();
+  if (!url) return;
+  copyTextFallback(url).then(() => showToast('핸드폰 연결 링크를 복사했습니다! 본인 카톡 등에 붙여 열어주세요.'));
+});
+document.getElementById('btn-sync-disconnect').addEventListener('click', () => {
+  openConfirm('클라우드 동기화 해제', '이 기기의 자동 동기화 연결만 해제합니다. 클라우드에 저장된 기록은 삭제되지 않습니다.', () => {
+    saveSyncConfig(null);
+    syncLastError = '';
+    renderSyncUi();
+    showToast('클라우드 동기화 연결을 해제했습니다.');
+  });
 });
 document.getElementById('btn-meta-translation').addEventListener('click', () => {
   renderLocalTranslationsUI();
