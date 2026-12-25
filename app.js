@@ -1032,6 +1032,33 @@ function applyThemeAndTypography() {
   });
 }
 
+function syncFloatingChapterNav() {
+  const prevBtn = document.getElementById('btn-float-prev');
+  const nextBtn = document.getElementById('btn-float-next');
+  if (!prevBtn || !nextBtn) return;
+  const ctx = getActiveChapterContext();
+  const show = state.activeTab === 'read' && !!ctx && !ctx.isCustom;
+  prevBtn.classList.toggle('is-visible', show);
+  nextBtn.classList.toggle('is-visible', show);
+  if (show) {
+    const prevTarget = getAdjacentChapterTarget(ctx, -1);
+    const nextTarget = getAdjacentChapterTarget(ctx, 1);
+    prevBtn.disabled = !prevTarget;
+    nextBtn.disabled = !nextTarget;
+    const books = booksCatalog.books || [];
+    if (prevTarget) {
+      const pb = books.find(b => b.id === prevTarget.bookId);
+      const u = prevTarget.bookId === 'psalms' ? '편' : '장';
+      prevBtn.title = pb ? `이전: ${pb.koName} ${prevTarget.chapterNum}${u} (←)` : '이전 장 (←)';
+    }
+    if (nextTarget) {
+      const nb = books.find(b => b.id === nextTarget.bookId);
+      const u = nextTarget.bookId === 'psalms' ? '편' : '장';
+      nextBtn.title = nb ? `다음: ${nb.koName} ${nextTarget.chapterNum}${u} (→)` : '다음 장 (→)';
+    }
+  }
+}
+
 function switchTab(tab, opts = {}) {
   if (state.activeTab !== tab) stopSpeech();
   state.activeTab = tab;
@@ -1048,6 +1075,7 @@ function switchTab(tab, opts = {}) {
   if (tab === 'vocab') renderVocabTab();
   if (tab === 'review') renderReviewTab();
   if (tab === 'add') renderAddTab();
+  syncFloatingChapterNav();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   refreshIcons();
 }
@@ -1075,6 +1103,7 @@ function renderReadingTab() {
 
   document.getElementById('btn-prev-chapter').disabled = !getAdjacentChapterTarget(ctx, -1);
   document.getElementById('btn-next-chapter').disabled = !getAdjacentChapterTarget(ctx, 1);
+  syncFloatingChapterNav();
 
   // Active header metadata
   const enTr = getActiveTranslationName('en');
@@ -2504,6 +2533,8 @@ document.getElementById('nav-chapter-select').addEventListener('change', (e) => 
 });
 document.getElementById('btn-prev-chapter').addEventListener('click', () => navigateAdjacentChapter(-1));
 document.getElementById('btn-next-chapter').addEventListener('click', () => navigateAdjacentChapter(1));
+document.getElementById('btn-float-prev').addEventListener('click', () => navigateAdjacentChapter(-1));
+document.getElementById('btn-float-next').addEventListener('click', () => navigateAdjacentChapter(1));
 document.getElementById('recent-chapters-bar').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-recent-jump]');
   if (!btn) return;
@@ -2952,6 +2983,16 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closeVocabModal(); closeConfirm();
     ['settings-modal', 'books-modal', 'contact-modal'].forEach(id => { const m = document.getElementById(id); m.classList.add('hidden'); m.classList.remove('flex'); });
+    return;
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const anyModalOpen =
+      !document.getElementById('vocab-modal').classList.contains('is-hidden') ||
+      ['settings-modal', 'books-modal', 'contact-modal', 'confirm-modal'].some(id => !document.getElementById(id).classList.contains('hidden'));
+    if (anyModalOpen || state.activeTab !== 'read') return;
+    navigateAdjacentChapter(e.key === 'ArrowLeft' ? -1 : 1);
   }
 });
 
