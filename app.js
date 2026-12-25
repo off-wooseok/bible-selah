@@ -155,6 +155,13 @@ let roundHistoryOpen = false;
 let ttsPlayingVerseId = null;
 let ttsChapterPlaying = false;
 let ttsSessionToken = 0;
+let activeWordEl = null;
+
+function setActiveWordHighlight(el) {
+  if (activeWordEl) activeWordEl.classList.remove('is-word-active');
+  activeWordEl = el || null;
+  if (activeWordEl) activeWordEl.classList.add('is-word-active');
+}
 
 // =========================================================================
 // DATA LOADING (Lazy per-book fetch for instant mobile startup)
@@ -964,6 +971,7 @@ function switchTab(tab) {
 }
 
 function renderReadingTab() {
+  setActiveWordHighlight(null);
   const ctx = getActiveChapterContext();
   if (!ctx) return;
 
@@ -1068,6 +1076,7 @@ function renderReadingTab() {
                 <i data-lucide="${isDone ? 'check-circle-2' : 'circle'}" class="h-3 w-3"></i>
                 <span>${isDone ? '완료됨' : '체크'}</span>
               </button>
+              <span class="ml-auto text-[10px]" style="color: var(--text-soft);">단어 탭 → 사전·저장</span>
             </div>
           ` : ''}
           <div id="grammar-panel-${escapeHtml(v.id)}" class="${isGrammarOpen ? '' : 'hidden'} mt-2.5 space-y-2.5 rounded-2xl p-3.5" style="background-color: var(--bg-subtle);">
@@ -1538,6 +1547,7 @@ function syncVocabModalButtons() {
 
 function closeVocabModal() {
   document.getElementById('vocab-modal').classList.add('is-hidden');
+  setActiveWordHighlight(null);
   activeVocabId = null;
   pendingPlainWord = null;
   activePopKey = null;
@@ -2123,13 +2133,23 @@ document.getElementById('tab-read').addEventListener('click', (e) => {
   if (vocabEl) {
     const row = vocabEl.closest('[data-verse-row]') || vocabEl.closest('article');
     const vid = row ? (row.dataset.verseRow || (row.querySelector('[data-verse-id]')?.dataset.verseId || '')) : '';
+    setActiveWordHighlight(vocabEl);
     openVocabModal(vocabEl.dataset.vocabId, vid);
     return;
   }
   const plainEl = e.target.closest('[data-plain-word]');
   if (plainEl) {
-    const row = plainEl.closest('[data-verse-row]') || plainEl.closest('article');
+    const cleanRow = plainEl.closest('[data-verse-row]');
+    if (cleanRow && focusedVerseId !== cleanRow.dataset.verseRow) {
+      // Step 1 in Reading mode: tap unfocused sentence -> select whole verse first
+      focusedVerseId = cleanRow.dataset.verseRow;
+      renderReadingTab();
+      return;
+    }
+    // Step 2 (focused verse) or Chunk/Grammar mode: highlight tapped word & open popover
+    const row = cleanRow || plainEl.closest('article');
     const vid = row ? (row.dataset.verseRow || (row.querySelector('[data-verse-id]')?.dataset.verseId || '')) : '';
+    setActiveWordHighlight(plainEl);
     openPlainWordModal(plainEl.dataset.plainWord, vid);
     return;
   }

@@ -350,12 +350,28 @@
 .plain-word {
   cursor: pointer;
   border-radius: 3px;
-  transition: background-color 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .plain-word:hover,
 .plain-word:active {
   background-color: var(--accent-soft);
+}
+
+/* In Reading mode, unfocused plain words act as part of the whole sentence */
+.mode-clean .clean-verse-row:not(.is-focused) .plain-word:hover,
+.mode-clean .clean-verse-row:not(.is-focused) .plain-word:active {
+  background-color: transparent;
+}
+
+/* Active tapped word highlight while popover is open */
+.plain-word.is-word-active,
+.vocab-word.is-word-active {
+  background-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+  border-radius: 5px;
+  padding: 0 3px;
+  border-bottom-color: transparent !important;
 }
 
 /* === Whisper-Light Compact Word Popover === */
