@@ -401,6 +401,12 @@
   box-shadow: var(--shadow);
 }
 
+@media (min-width: 1024px) {
+  .clean-page-sheet {
+    padding: 26px 34px 28px 34px;
+  }
+}
+
 .clean-verse-row {
   padding: 9px 6px;
   border-radius: 10px;

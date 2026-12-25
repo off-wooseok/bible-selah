@@ -862,7 +862,7 @@ function renderReadingTab() {
 
       return `
         <div class="clean-verse-row ${isFocused ? 'is-focused' : ''}" data-verse-row="${escapeHtml(v.id)}">
-          <div class="${isSide ? 'grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-5' : 'space-y-1'}">
+          <div class="${isSide ? 'grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-6 lg:gap-10' : 'space-y-1'}">
             ${showEn ? `
               <p class="font-en leading-[1.78]" style="font-size: ${enSize}px; color: var(--text);">
                 <sup class="verse-sup">${escapeHtml(String(v.num))}</sup>${renderHighlightedEnglish(enTxt, v.vocabIds)}
@@ -987,7 +987,7 @@ function renderReadingTab() {
           `;
         }
         return `
-          <div class="${isSide ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4' : 'space-y-2.5'}">
+          <div class="${isSide ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 lg:gap-8' : 'space-y-2.5'}">
             ${showEn ? `<p class="font-en leading-[1.72]" style="font-size: ${enSize}px; color: var(--text);">${renderHighlightedEnglish(enTxt, v.vocabIds)}</p>` : ''}
             ${showKo ? `<p class="font-ko-serif leading-[1.72]" style="font-size: ${koSize}px; color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
           </div>
@@ -1417,7 +1417,7 @@ function renderVocabTab() {
     `;
   }).join('') + (remainCount > 0 ? `
     <button type="button" data-action="load-more-vocab"
-      class="btn-subtle w-full rounded-2xl py-3 text-xs font-semibold">
+      class="btn-subtle col-span-full w-full rounded-2xl py-3 text-xs font-semibold">
       더 보기 (${remainCount.toLocaleString()}개 남음)
     </button>
   ` : '');
