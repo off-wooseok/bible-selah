@@ -19,7 +19,7 @@ const defaultState = {
   fontSize: 17,
   ttsRate: 1.0,
   showHighlights: true,
-  activeTab: 'read', // read | vocab | review | add
+  activeTab: 'read', // read | notes | vocab | review | add
   activeBookId: 'genesis',
   activeChapterNum: 1,
   completedVerses: {},
@@ -154,6 +154,10 @@ let popVerse = null;
 let vocabFilter = 'saved';
 let vocabQuery = '';
 let vocabVisibleLimit = 40;
+let notesFilter = 'all'; // all | memo | bookmark
+let notesQuery = '';
+let notesEditingVerseId = null;
+let notesRenderSeq = 0;
 let reviewMode = 'flashcard';
 let reviewSource = 'all';
 let flashcardIndex = 0;
@@ -952,7 +956,7 @@ function renderRecentChaptersBar() {
   }).join('');
 }
 
-async function navigateToBookChapter(bookId, chNum = 1) {
+async function navigateToBookChapter(bookId, chNum = 1, opts = {}) {
   stopSpeech();
   if (!isCustomActive() && state.activeBookId && state.activeChapterNum) {
     recordRecentChapter(state.activeBookId, state.activeChapterNum);
@@ -961,9 +965,12 @@ async function navigateToBookChapter(bookId, chNum = 1) {
   state.activeBookId = bookId;
   state.activeChapterNum = chNum;
   recordRecentChapter(bookId, chNum);
-  focusedVerseId = null;
+  focusedVerseId = opts.focusVerseId || null;
+  if (opts.openMemo && opts.focusVerseId) {
+    openGrammarMap[opts.focusVerseId] = true;
+  }
   saveState();
-  switchTab('read');
+  switchTab('read', { skipScrollTop: !!opts.skipScrollTop });
 }
 
 function getAdjacentChapterTarget(ctx, delta) {
@@ -1060,23 +1067,28 @@ function syncFloatingChapterNav() {
 }
 
 function switchTab(tab, opts = {}) {
-  if (state.activeTab !== tab) stopSpeech();
-  state.activeTab = tab;
+  const validTabs = ['read', 'notes', 'vocab', 'review', 'add'];
+  const nextTab = validTabs.includes(tab) ? tab : 'read';
+  if (state.activeTab !== nextTab) stopSpeech();
+  state.activeTab = nextTab;
   if (!opts.isInit) saveState();
-  ['read', 'vocab', 'review', 'add'].forEach(t => {
-    document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+  validTabs.forEach(t => {
+    document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== nextTab);
   });
   document.querySelectorAll('.nav-tab').forEach(btn => {
-    const active = btn.dataset.tab === tab;
+    const active = btn.dataset.tab === nextTab;
     btn.style.color = active ? 'var(--accent)' : 'var(--text-soft)';
     btn.style.backgroundColor = active ? 'var(--accent-soft)' : 'transparent';
   });
-  if (tab === 'read') renderReadingTab();
-  if (tab === 'vocab') renderVocabTab();
-  if (tab === 'review') renderReviewTab();
-  if (tab === 'add') renderAddTab();
+  if (nextTab === 'read') renderReadingTab();
+  if (nextTab === 'notes') renderNotesTab();
+  if (nextTab === 'vocab') renderVocabTab();
+  if (nextTab === 'review') renderReviewTab();
+  if (nextTab === 'add') renderAddTab();
   syncFloatingChapterNav();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (!opts.skipScrollTop) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
   refreshIcons();
 }
 
@@ -1158,6 +1170,7 @@ function renderReadingTab() {
               <p class="font-en leading-[1.78]" style="font-size: ${enSize}px; color: var(--text);">
                 <sup class="verse-sup">${escapeHtml(String(v.num))}</sup>${renderHighlightedEnglish(enTxt, v.vocabIds)}
                 ${isBookmarked ? `<span class="ml-1 inline-block text-[10px] align-super" style="color: var(--vocab-border);" title="북마크됨">●</span>` : ''}
+                ${noteVal.trim() ? `<span class="ml-0.5 inline-block text-[10px] align-super" style="color: var(--accent);" title="묵상 메모 있음">✎</span>` : ''}
                 ${isDone ? `<span class="ml-0.5 inline-block text-[10px] align-super" style="color: var(--done-text);" title="학습 완료">✓</span>` : ''}
               </p>
             ` : ''}
@@ -1770,6 +1783,279 @@ function closeVocabModal() {
   pendingPlainWord = null;
   activePopKey = null;
   popStep = 1;
+}
+
+// =========================================================================
+// BOOKMARKS & MEDITATION NOTES TAB (북마크 · 묵상 모아보기)
+// =========================================================================
+const VERSE_ID_PREFIX_TO_BOOK = {
+  gen: 'genesis',
+  psa: 'psalms',
+  rom: 'romans'
+};
+
+function parseVerseRef(verseId) {
+  const id = String(verseId || '').trim();
+  if (!id) return null;
+
+  for (const p of (state.customPassages || [])) {
+    const v = (p.verses || []).find(item => item.id === id);
+    if (v) {
+      return {
+        isCustom: true,
+        verseId: id,
+        bookId: p.id,
+        bookKo: p.title,
+        bookEn: p.enTitle || 'Custom',
+        bookOrder: 999,
+        chapter: 1,
+        verseNum: Number(v.num) || 1,
+        label: p.title,
+        verse: v
+      };
+    }
+  }
+
+  const m = id.match(/^(.+)-(\d+)-(\d+)$/);
+  if (!m) return null;
+  const rawPrefix = m[1];
+  const bookId = VERSE_ID_PREFIX_TO_BOOK[rawPrefix] || rawPrefix;
+  const chapter = Number(m[2]);
+  const verseNum = Number(m[3]);
+  const meta = (booksCatalog.books || []).find(b => b.id === bookId);
+  if (!meta) return null;
+  return {
+    isCustom: false,
+    verseId: id,
+    bookId: meta.id,
+    bookKo: meta.koName,
+    bookEn: meta.enName,
+    bookOrder: meta.order || 999,
+    chapter,
+    verseNum,
+    label: `${meta.koName} ${chapter}:${verseNum}`
+  };
+}
+
+function lookupVerseFromCache(ref) {
+  if (!ref) return null;
+  if (ref.isCustom) return ref.verse || null;
+  const book = loadedBooksCache[ref.bookId];
+  if (!book || !Array.isArray(book.chapters)) return null;
+  const chObj = book.chapters.find(c => Number(c.chapter) === Number(ref.chapter));
+  if (!chObj || !Array.isArray(chObj.verses)) return null;
+  return chObj.verses.find(v => v.id === ref.verseId) || chObj.verses.find(v => Number(v.num) === Number(ref.verseNum)) || null;
+}
+
+async function jumpToVerse(verseId) {
+  const ref = parseVerseRef(verseId);
+  if (!ref) return;
+  const hasNote = !!((state.notes && state.notes[verseId]) || '').trim();
+
+  if (ref.isCustom) {
+    stopSpeech();
+    state.activeBookId = ref.bookId;
+    focusedVerseId = verseId;
+    if (hasNote) openGrammarMap[verseId] = true;
+    saveState();
+    switchTab('read', { skipScrollTop: true });
+  } else {
+    await navigateToBookChapter(ref.bookId, ref.chapter, {
+      focusVerseId: verseId,
+      openMemo: hasNote,
+      skipScrollTop: true
+    });
+  }
+
+  requestAnimationFrame(() => {
+    const safeSel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(verseId) : verseId;
+    const el = document.querySelector(`[data-verse-row="${safeSel}"], [data-verse-card="${safeSel}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+}
+
+async function renderNotesTab() {
+  const seq = ++notesRenderSeq;
+  const bmMap = state.bookmarkedVerses || {};
+  const noteMap = state.notes || {};
+
+  const idSet = new Set();
+  let bookmarkCount = 0;
+  let memoCount = 0;
+
+  for (const [vid, flag] of Object.entries(bmMap)) {
+    if (flag) {
+      idSet.add(vid);
+      bookmarkCount++;
+    }
+  }
+  for (const [vid, txt] of Object.entries(noteMap)) {
+    if (String(txt || '').trim()) {
+      idSet.add(vid);
+      memoCount++;
+    }
+  }
+
+  const badge = document.getElementById('notes-count-badge');
+  if (badge) badge.textContent = `북마크 ${bookmarkCount} · 메모 ${memoCount}`;
+
+  document.querySelectorAll('.notes-filter-btn').forEach(btn => {
+    const active = btn.dataset.notesFilter === notesFilter;
+    btn.style.borderColor = active ? 'var(--accent)' : 'var(--border)';
+    btn.style.backgroundColor = active ? 'var(--accent)' : 'var(--bg-elevated)';
+    btn.style.color = active ? 'var(--accent-text)' : 'var(--text)';
+  });
+
+  const listEl = document.getElementById('notes-list');
+  if (!listEl) return;
+
+  if (!idSet.size) {
+    listEl.innerHTML = `
+      <div class="surface-card col-span-full rounded-2xl p-8 text-center">
+        <p class="text-sm font-semibold">아직 저장한 북마크나 묵상 메모가 없습니다</p>
+        <p class="mt-1 text-xs leading-relaxed" style="color: var(--text-muted);">
+          읽기 탭에서 원하는 절을 누르면 북마크하거나 묵상·문법 메모를 남길 수 있어요.
+        </p>
+        <button type="button" data-action="go-read-tab" class="btn-primary mt-4 rounded-xl px-4 py-2 text-xs font-semibold">
+          읽기 탭으로 이동
+        </button>
+      </div>
+    `;
+    refreshIcons();
+    return;
+  }
+
+  const parsedEntries = [...idSet]
+    .map(vid => ({ verseId: vid, ref: parseVerseRef(vid) }))
+    .filter(item => item.ref);
+
+  const booksToLoad = [...new Set(
+    parsedEntries
+      .filter(item => !item.ref.isCustom && !loadedBooksCache[item.ref.bookId])
+      .map(item => item.ref.bookId)
+  )];
+
+  if (booksToLoad.length) {
+    listEl.innerHTML = `
+      <div class="surface-card col-span-full rounded-2xl p-8 text-center text-xs" style="color: var(--text-muted);">
+        저장한 구절 본문을 불러오는 중...
+      </div>
+    `;
+    await Promise.all(booksToLoad.map(bid => ensureBookLoaded(bid).catch(() => null)));
+    if (seq !== notesRenderSeq) return;
+  }
+
+  const q = notesQuery.trim().toLowerCase();
+  let items = parsedEntries.map(({ verseId, ref }) => {
+    const verse = lookupVerseFromCache(ref);
+    const enText = verse ? getVerseEnText(verse) : '';
+    const koText = verse ? getVerseKoText(verse) : '';
+    const noteText = String(noteMap[verseId] || '').trim();
+    const isBookmarked = !!bmMap[verseId];
+    return { verseId, ref, isBookmarked, noteText, enText, koText };
+  });
+
+  items.sort((a, b) =>
+    (a.ref.bookOrder - b.ref.bookOrder) ||
+    (a.ref.chapter - b.ref.chapter) ||
+    (a.ref.verseNum - b.ref.verseNum)
+  );
+
+  if (notesFilter === 'memo') items = items.filter(x => !!x.noteText);
+  else if (notesFilter === 'bookmark') items = items.filter(x => x.isBookmarked);
+
+  if (q) {
+    items = items.filter(x =>
+      x.ref.label.toLowerCase().includes(q) ||
+      x.ref.bookEn.toLowerCase().includes(q) ||
+      x.enText.toLowerCase().includes(q) ||
+      x.koText.toLowerCase().includes(q) ||
+      x.noteText.toLowerCase().includes(q)
+    );
+  }
+
+  if (!items.length) {
+    listEl.innerHTML = `
+      <div class="surface-card col-span-full rounded-2xl p-8 text-center">
+        <p class="text-sm font-semibold">조건에 맞는 기록이 없습니다</p>
+        <p class="mt-1 text-xs" style="color: var(--text-muted);">다른 필터를 선택하거나 검색어를 지워보세요.</p>
+      </div>
+    `;
+    refreshIcons();
+    return;
+  }
+
+  listEl.innerHTML = items.map(item => {
+    const isEditing = notesEditingVerseId === item.verseId;
+    return `
+      <article class="surface-card flex flex-col justify-between gap-2.5 rounded-2xl p-4" data-note-card="${escapeHtml(item.verseId)}">
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" data-action="jump-to-verse" data-verse-id="${escapeHtml(item.verseId)}"
+              class="flex min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold transition-colors"
+              style="background-color: var(--accent-soft); color: var(--accent);">
+              ${item.isBookmarked ? `<i data-lucide="bookmark" class="h-3 w-3 shrink-0"></i>` : `<i data-lucide="notebook-pen" class="h-3 w-3 shrink-0"></i>`}
+              <span class="truncate">${escapeHtml(item.ref.label)}</span>
+            </button>
+            <div class="flex shrink-0 items-center gap-1">
+              ${item.enText ? `
+                <button type="button" data-action="speak-note-verse" data-verse-id="${escapeHtml(item.verseId)}" title="영어 발음 듣기" aria-label="영어 발음 듣기"
+                  class="flex h-7 w-7 items-center justify-center rounded-lg"
+                  style="background-color: var(--bg-subtle); color: var(--accent);">
+                  <i data-lucide="volume-2" class="h-3.5 w-3.5"></i>
+                </button>
+              ` : ''}
+              <button type="button" data-action="toggle-note-bookmark" data-verse-id="${escapeHtml(item.verseId)}" title="${item.isBookmarked ? '북마크 해제' : '북마크 추가'}"
+                class="flex h-7 w-7 items-center justify-center rounded-lg"
+                style="background-color: ${item.isBookmarked ? 'var(--vocab-bg)' : 'var(--bg-subtle)'}; color: ${item.isBookmarked ? 'var(--vocab-text)' : 'var(--text-soft)'};">
+                <i data-lucide="bookmark" class="h-3.5 w-3.5"></i>
+              </button>
+              <button type="button" data-action="jump-to-verse" data-verse-id="${escapeHtml(item.verseId)}"
+                class="btn-subtle flex h-7 items-center gap-0.5 rounded-lg px-2 text-[11px] font-semibold">
+                <span>본문</span>
+                <i data-lucide="arrow-up-right" class="h-3 w-3"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            ${item.enText ? `<p class="font-en text-[13.5px] leading-[1.65]" style="color: var(--text);">${escapeHtml(item.enText)}</p>` : ''}
+            ${item.koText ? `<p class="font-ko-serif text-[12.5px] leading-[1.65]" style="color: var(--text-muted);">${escapeHtml(item.koText)}</p>` : ''}
+          </div>
+        </div>
+
+        ${isEditing ? `
+          <div class="space-y-2 rounded-xl p-2.5" style="background-color: var(--bg-subtle);">
+            <textarea rows="3" data-note-edit-input="${escapeHtml(item.verseId)}"
+              placeholder="묵상 내용이나 문법 메모를 입력하세요..."
+              class="w-full rounded-lg border p-2 text-xs leading-relaxed outline-none"
+              style="background-color: var(--bg-elevated); border-color: var(--border); color: var(--text);">${escapeHtml(state.notes[item.verseId] || '')}</textarea>
+            <div class="flex justify-end gap-1.5">
+              <button type="button" data-action="cancel-note-edit" class="btn-subtle rounded-lg px-2.5 py-1 text-[11px] font-semibold">취소</button>
+              <button type="button" data-action="save-note-edit" data-verse-id="${escapeHtml(item.verseId)}" class="btn-primary rounded-lg px-3 py-1 text-[11px] font-semibold">저장</button>
+            </div>
+          </div>
+        ` : (item.noteText ? `
+          <div class="rounded-xl border-l-2 px-3 py-2.5" style="border-color: var(--accent); background-color: var(--bg-subtle);">
+            <p class="whitespace-pre-wrap text-xs leading-relaxed" style="color: var(--text);">${escapeHtml(item.noteText)}</p>
+            <div class="mt-2 flex items-center justify-end gap-2 text-[11px]">
+              <button type="button" data-action="edit-note" data-verse-id="${escapeHtml(item.verseId)}" class="font-semibold" style="color: var(--text-muted);">수정</button>
+              <button type="button" data-action="delete-note" data-verse-id="${escapeHtml(item.verseId)}" class="font-semibold" style="color: var(--warn-text);">메모 삭제</button>
+            </div>
+          </div>
+        ` : `
+          <div class="flex justify-end">
+            <button type="button" data-action="edit-note" data-verse-id="${escapeHtml(item.verseId)}"
+              class="text-[11px] font-semibold" style="color: var(--text-soft);">+ 묵상 메모 추가</button>
+          </div>
+        `)}
+      </article>
+    `;
+  }).join('');
+
+  refreshIcons();
 }
 
 // =========================================================================
@@ -2828,7 +3114,9 @@ document.getElementById('verses-container').addEventListener('input', (e) => {
   const ta = e.target.closest('[data-note-verse-id]');
   if (!ta) return;
   const vid = ta.dataset.noteVerseId;
-  state.notes[vid] = ta.value; saveState();
+  if (ta.value.trim()) state.notes[vid] = ta.value;
+  else delete state.notes[vid];
+  saveState();
   const ind = document.getElementById(`memo-saved-${vid}`);
   if (ind) { ind.style.opacity = '1'; clearTimeout(memoTimers[vid]); memoTimers[vid] = setTimeout(() => { ind.style.opacity = '0'; }, 1200); }
 });
@@ -2901,6 +3189,84 @@ document.getElementById('local-translations-list').addEventListener('click', asy
     if (sb.dataset.transLang === 'en') state.activeEnTranslationId = id;
     else state.activeKoTranslationId = id;
     saveState(); renderLocalTranslationsUI(); renderReadingTab();
+  }
+});
+
+// Bookmarks & Meditation Notes tab events
+document.querySelectorAll('.notes-filter-btn').forEach(btn => btn.addEventListener('click', () => {
+  notesFilter = btn.dataset.notesFilter;
+  notesEditingVerseId = null;
+  renderNotesTab();
+}));
+document.getElementById('notes-search').addEventListener('input', (e) => {
+  notesQuery = e.target.value;
+  renderNotesTab();
+});
+document.getElementById('notes-list').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+  const vid = btn.dataset.verseId;
+
+  if (action === 'go-read-tab') {
+    switchTab('read');
+    return;
+  }
+  if (action === 'jump-to-verse' && vid) {
+    await jumpToVerse(vid);
+    return;
+  }
+  if (action === 'speak-note-verse' && vid) {
+    const ref = parseVerseRef(vid);
+    const verse = lookupVerseFromCache(ref);
+    if (verse) speakEnglishText(getVerseEnText(verse));
+    return;
+  }
+  if (action === 'toggle-note-bookmark' && vid) {
+    if (state.bookmarkedVerses[vid]) {
+      delete state.bookmarkedVerses[vid];
+      showToast('북마크를 해제했습니다.');
+    } else {
+      state.bookmarkedVerses[vid] = true;
+      showToast('북마크에 추가했습니다.');
+    }
+    saveState();
+    renderNotesTab();
+    return;
+  }
+  if (action === 'edit-note' && vid) {
+    notesEditingVerseId = vid;
+    await renderNotesTab();
+    const safeSel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(vid) : vid;
+    const ta = document.querySelector(`[data-note-edit-input="${safeSel}"]`);
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    return;
+  }
+  if (action === 'cancel-note-edit') {
+    notesEditingVerseId = null;
+    renderNotesTab();
+    return;
+  }
+  if (action === 'save-note-edit' && vid) {
+    const safeSel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(vid) : vid;
+    const ta = document.querySelector(`[data-note-edit-input="${safeSel}"]`);
+    const val = ta ? ta.value.trim() : '';
+    if (val) state.notes[vid] = val;
+    else delete state.notes[vid];
+    notesEditingVerseId = null;
+    saveState();
+    renderNotesTab();
+    showToast(val ? '묵상 메모를 저장했습니다.' : '메모를 비웠습니다.');
+    return;
+  }
+  if (action === 'delete-note' && vid) {
+    openConfirm('묵상 메모 삭제', '이 구절의 묵상 메모를 삭제할까요?', () => {
+      delete state.notes[vid];
+      if (notesEditingVerseId === vid) notesEditingVerseId = null;
+      saveState();
+      renderNotesTab();
+      showToast('묵상 메모를 삭제했습니다.');
+    });
   }
 });
 

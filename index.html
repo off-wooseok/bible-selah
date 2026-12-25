@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261225-11" />
+  <link rel="stylesheet" href="./styles.css?v=20261225-12" />
 </head>
 <body class="min-h-screen antialiased">
 
@@ -166,7 +166,34 @@
       <div id="passage-complete-footer" class="flex justify-center pt-1"></div>
     </section>
 
-    <!-- TAB 2: VOCABULARY (단어장) -->
+    <!-- TAB 2: BOOKMARKS & MEDITATION NOTES (묵상) -->
+    <section id="tab-notes" class="hidden space-y-4">
+      <div class="flex flex-wrap items-end justify-between gap-2 px-1">
+        <div>
+          <h2 class="font-ko-serif text-xl font-bold">북마크 · 묵상 노트</h2>
+          <p class="mt-0.5 text-xs" style="color: var(--text-muted);">저장한 구절과 묵상·문법 메모를 한눈에 보고 바로 이동합니다</p>
+        </div>
+        <span id="notes-count-badge" class="rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums" style="background-color: var(--accent-soft); color: var(--accent);">북마크 0 · 메모 0</span>
+      </div>
+
+      <div class="surface-card space-y-2.5 rounded-2xl p-3">
+        <div class="flex items-center gap-2">
+          <button type="button" data-notes-filter="all" class="notes-filter-btn flex-1 rounded-xl border py-2 text-xs font-semibold transition-colors">전체</button>
+          <button type="button" data-notes-filter="memo" class="notes-filter-btn flex-1 rounded-xl border py-2 text-xs font-semibold transition-colors">묵상 메모</button>
+          <button type="button" data-notes-filter="bookmark" class="notes-filter-btn flex-1 rounded-xl border py-2 text-xs font-semibold transition-colors">북마크</button>
+        </div>
+        <div class="relative">
+          <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" style="color: var(--text-soft);"></i>
+          <input id="notes-search" type="search" placeholder="책 이름, 본문, 묵상 메모 검색..."
+            class="w-full rounded-xl border py-2 pl-9 pr-3 text-sm outline-none focus:ring-2"
+            style="background-color: var(--bg); border-color: var(--border); color: var(--text);" />
+        </div>
+      </div>
+
+      <div id="notes-list" class="grid grid-cols-1 gap-3 lg:grid-cols-2"></div>
+    </section>
+
+    <!-- TAB 3: VOCABULARY (단어장) -->
     <section id="tab-vocab" class="hidden space-y-4">
       <div class="flex flex-wrap items-end justify-between gap-2 px-1">
         <div>
@@ -313,10 +340,14 @@
 
   <!-- Fixed Bottom Tab Bar -->
   <nav class="fixed bottom-0 left-0 right-0 z-30 border-t glass-bar" aria-label="하단 메뉴">
-    <div class="mx-auto grid w-full max-w-[1440px] grid-cols-4 px-2 py-1.5 sm:px-6 lg:px-8">
+    <div class="mx-auto grid w-full max-w-[1440px] grid-cols-5 px-2 py-1.5 sm:px-6 lg:px-8">
       <button type="button" data-tab="read" class="nav-tab flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition-colors">
         <i data-lucide="book-open-text" class="h-5 w-5"></i>
         <span>읽기</span>
+      </button>
+      <button type="button" data-tab="notes" class="nav-tab flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition-colors">
+        <i data-lucide="notebook-pen" class="h-5 w-5"></i>
+        <span>묵상</span>
       </button>
       <button type="button" data-tab="vocab" class="nav-tab flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition-colors">
         <i data-lucide="bookmark-check" class="h-5 w-5"></i>
@@ -882,6 +913,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="pointer-events-none fixed bottom-20 left-1/2 z-[70] hidden -translate-x-1/2 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-lg" style="background-color: #2B241E;"></div>
 
-  <script src="./app.js?v=20261225-11" defer></script>
+  <script src="./app.js?v=20261225-12" defer></script>
 </body>
 </html>
