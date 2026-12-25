@@ -502,3 +502,44 @@ article.is-speaking {
   background-color: var(--accent-soft);
   color: var(--accent);
 }
+
+/* === 66-Book Catalog Modal Split Layout (Bulletproof Desktop 2-Pane / Mobile 2-Step) === */
+.books-split-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  flex: 1 1 0%;
+}
+
+.books-pane-list,
+.books-pane-chapters {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+@media (max-width: 767px) {
+  .books-split-wrap[data-mobile-view="books"] .books-pane-chapters {
+    display: none;
+  }
+  .books-split-wrap[data-mobile-view="chapters"] .books-pane-list {
+    display: none;
+  }
+}
+
+@media (min-width: 768px) {
+  .books-split-wrap {
+    flex-direction: row;
+    gap: 14px;
+  }
+  .books-pane-list {
+    flex: 0 0 46%;
+    width: 46%;
+  }
+  .books-pane-chapters {
+    flex: 1 1 0%;
+  }
+}

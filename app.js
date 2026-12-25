@@ -30,6 +30,7 @@ const defaultState = {
   customPassages: [],
   customVocab: {},
   readChapters: {}, // { bookId: [1, 2, ...] }
+  recentChapters: [], // [{ bookId, chapter }] max 5
   completedRounds: 0, // 이전 완료 통독 수 (0이면 현재 1독 중)
   readingHistory: [], // [{ id, round, date, note }]
   updatedAt: 0,
@@ -132,8 +133,10 @@ async function idbDeleteTranslation(id) {
 }
 
 // Runtime stores
+const STUDY_BOOK_IDS = new Set(['revelation']);
 let booksCatalog = { books: [] };
 let loadedBooksCache = {}; // { bookId: rawBookWithMergedGrammar }
+let loadedBookStudyCache = {}; // { bookId: per-book study json map }
 let VOCAB_DICT = {};
 let VOCAB_SINGLE_INDEX = new Map();
 let VOCAB_PHRASE_INDEX = new Map();
@@ -196,11 +199,11 @@ function hideStatusBanner() {
   document.getElementById('app-status-banner').classList.add('hidden');
 }
 
-function mergeGrammarIntoBook(bookJson) {
+function mergeGrammarIntoBook(bookJson, bookStudyMap = null) {
   const chapters = (bookJson.chapters || []).map(ch => ({
     chapter: ch.chapter,
     verses: (ch.verses || []).map(v => {
-      const g = GRAMMAR_MAP[v.id] || {};
+      const g = (bookStudyMap && bookStudyMap[v.id]) || GRAMMAR_MAP[v.id] || {};
       return {
         id: v.id,
         num: v.num,
@@ -229,8 +232,13 @@ async function ensureBookLoaded(bookId) {
   if (loadedBooksCache[bookId]) return loadedBooksCache[bookId];
   const meta = (booksCatalog.books || []).find(b => b.id === bookId && b.available && b.file);
   if (!meta) return null;
-  const bookJson = await fetchJson(meta.file);
-  const merged = mergeGrammarIntoBook(bookJson);
+  const tasks = [fetchJson(meta.file)];
+  if (STUDY_BOOK_IDS.has(bookId) && !loadedBookStudyCache[bookId]) {
+    tasks.push(fetchJson(`./data/study/books/${bookId}.json?v=20261225-10`).catch(() => null));
+  }
+  const [bookJson, bookStudyMap] = await Promise.all(tasks);
+  if (bookStudyMap) loadedBookStudyCache[bookId] = bookStudyMap;
+  const merged = mergeGrammarIntoBook(bookJson, loadedBookStudyCache[bookId] || null);
   loadedBooksCache[bookId] = merged;
   return merged;
 }
@@ -747,6 +755,7 @@ function renderHighlightedEnglish(enText, vocabIds) {
 
 // =========================================================================
 // REAL-TIME RULE-BASED ENGLISH CHUNKER (0 KB data overhead, all 66 books)
+// Breath-length clause chunking (2–4 natural chunks, never over-fragmented)
 // =========================================================================
 const CHUNK_CLAUSE_STARTERS = new Set([
   'and', 'but', 'for', 'nor', 'or', 'yet', 'so',
@@ -754,78 +763,69 @@ const CHUNK_CLAUSE_STARTERS = new Set([
   'whereas', 'lest', 'since', 'that', 'which', 'who', 'whom', 'whose',
   'whoever', 'whatever', 'before', 'after', 'if'
 ]);
-const CHUNK_PREP_STARTERS = new Set([
-  'in', 'into', 'on', 'upon', 'over', 'under', 'above', 'below', 'from',
-  'through', 'throughout', 'with', 'without', 'against', 'among', 'between',
-  'toward', 'towards', 'about', 'concerning', 'according', 'to'
-]);
 
 function autoChunkEnglish(enText) {
   const clean = String(enText || '').trim();
   if (!clean) return [];
 
-  // Pass 1: Split after major punctuation (. ? ! ; : , —) keeping closing quotes attached
+  // Pass 1: Split only at strong sentence/clause punctuation (. ? ! ; : —), NOT every comma
   const rawSegments = clean
-    .replace(/([.!?;:,—][”"'’)\]]*)\s+/g, '$1\n')
+    .replace(/([.!?;:—][”"'’)\]]*)\s+/g, '$1\n')
     .split('\n')
     .map(s => s.trim())
     .filter(Boolean);
 
-  // Merge tiny fragments (e.g. "and," or "and, behold,") into neighbor so chunks feel natural
+  // Merge tiny fragments (<= 3 words) so short intros like "God said," don't dangle alone
   const merged = [];
   for (let i = 0; i < rawSegments.length; i++) {
     const seg = rawSegments[i];
     const wordCount = (seg.match(/[A-Za-z]+/g) || []).length;
-    const isSentenceEnd = /[.?!:][”"'’)\]]*$/.test(seg);
-    const isShortConjPause = wordCount <= 2 && /,\s*$/.test(seg) && /^(and|but|for|now|then|yet|so|or)\b/i.test(seg);
-    if ((wordCount <= 1 || isShortConjPause) && !isSentenceEnd && i + 1 < rawSegments.length) {
+    const isSentenceEnd = /[.?!][”"'’)\]]*$/.test(seg);
+    if (wordCount <= 3 && !isSentenceEnd && i + 1 < rawSegments.length) {
       rawSegments[i + 1] = seg + ' ' + rawSegments[i + 1];
-    } else if (wordCount <= 1 && merged.length > 0 && !/[.?!][”"'’)\]]*$/.test(merged[merged.length - 1])) {
+    } else if (wordCount <= 2 && merged.length > 0 && !/[.?!][”"'’)\]]*$/.test(merged[merged.length - 1])) {
       merged[merged.length - 1] += ' ' + seg;
     } else {
       merged.push(seg);
     }
   }
 
+  // Pass 2: Gently split only long segments (>= 13 words) at commas or major clause conjunctions
   function splitLongSegment(seg) {
     const words = seg.split(/\s+/);
-    if (words.length < 8) return [seg];
+    if (words.length < 13) return [seg];
 
     const result = [];
     let start = 0;
 
-    while (words.length - start >= 8) {
+    while (words.length - start >= 13) {
       let splitAt = -1;
-      const maxScan = Math.min(words.length - 3, start + 9);
+      const minLeft = start + 5;
+      const maxScan = Math.min(words.length - 5, start + 14);
+      const target = start + Math.min(9, Math.floor((words.length - start) / 2));
 
-      // Priority 1: Clause / conjunction boundary
-      for (let i = start + 3; i <= maxScan; i++) {
-        const w = words[i].toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
-        if (!CHUNK_CLAUSE_STARTERS.has(w)) continue;
-        // Avoid splitting short noun/modifier pairs like "one and only Son"
-        if ((w === 'and' || w === 'or') && words.length - i < 4) continue;
-        splitAt = i;
-        break;
-      }
-
-      // Priority 2: Prepositional / infinitive phrase boundary
-      if (splitAt === -1 && words.length - start >= 9) {
-        for (let i = start + 3; i <= maxScan; i++) {
-          const w = words[i].toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
-          if (CHUNK_PREP_STARTERS.has(w)) {
+      // Priority 1: Comma closest to natural mid-point
+      let bestDist = Infinity;
+      for (let i = minLeft; i <= maxScan; i++) {
+        if (/[,][”"'’)\]]*$/.test(words[i - 1])) {
+          const dist = Math.abs(i - target);
+          if (dist < bestDist) {
+            bestDist = dist;
             splitAt = i;
-            break;
           }
         }
       }
 
-      // Priority 3: "of" boundary for very long segments (>= 12 words)
-      if (splitAt === -1 && words.length - start >= 12) {
-        for (let i = start + 4; i <= Math.min(words.length - 4, start + 10); i++) {
+      // Priority 2: Major clause conjunction closest to mid-point
+      if (splitAt === -1) {
+        for (let i = minLeft; i <= maxScan; i++) {
           const w = words[i].toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
-          if (w === 'of') {
+          if (!CHUNK_CLAUSE_STARTERS.has(w)) continue;
+          if ((w === 'and' || w === 'or') && words.length - i < 5) continue;
+          const dist = Math.abs(i - target);
+          if (dist < bestDist) {
+            bestDist = dist;
             splitAt = i;
-            break;
           }
         }
       }
@@ -919,11 +919,48 @@ function toggleWholeBookRead(bookId) {
   saveState();
 }
 
+function recordRecentChapter(bookId, chNum) {
+  if (!bookId || !chNum) return;
+  const list = Array.isArray(state.recentChapters) ? state.recentChapters : [];
+  const filtered = list.filter(x => !(x.bookId === bookId && Number(x.chapter) === Number(chNum)));
+  filtered.unshift({ bookId, chapter: Number(chNum) });
+  state.recentChapters = filtered.slice(0, 6);
+}
+
+function renderRecentChaptersBar() {
+  const bar = document.getElementById('recent-chapters-bar');
+  if (!bar) return;
+  const books = booksCatalog.books || [];
+  const list = (Array.isArray(state.recentChapters) ? state.recentChapters : [])
+    .filter(x => !(!isCustomActive() && x.bookId === state.activeBookId && Number(x.chapter) === Number(state.activeChapterNum)))
+    .slice(0, 4);
+  if (!list.length) {
+    bar.classList.add('hidden');
+    bar.classList.remove('flex');
+    bar.innerHTML = '';
+    return;
+  }
+  bar.classList.remove('hidden');
+  bar.classList.add('flex');
+  bar.innerHTML = `<span class="shrink-0 font-semibold" style="color: var(--text-soft);">최근</span>` + list.map(item => {
+    const meta = books.find(b => b.id === item.bookId);
+    if (!meta) return '';
+    const unit = meta.id === 'psalms' ? '편' : '장';
+    return `<button type="button" data-recent-jump="${escapeHtml(item.bookId)}:${item.chapter}"
+      class="shrink-0 rounded-full border px-2.5 py-0.5 font-medium transition-colors"
+      style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text-muted);">${escapeHtml(meta.koName)} ${item.chapter}${unit}</button>`;
+  }).join('');
+}
+
 async function navigateToBookChapter(bookId, chNum = 1) {
   stopSpeech();
+  if (!isCustomActive() && state.activeBookId && state.activeChapterNum) {
+    recordRecentChapter(state.activeBookId, state.activeChapterNum);
+  }
   await ensureBookLoaded(bookId);
   state.activeBookId = bookId;
   state.activeChapterNum = chNum;
+  recordRecentChapter(bookId, chNum);
   focusedVerseId = null;
   saveState();
   switchTab('read');
@@ -1045,7 +1082,13 @@ function renderReadingTab() {
   document.getElementById('btn-meta-translation').textContent =
     `${enTr.name}${enTr.isLocal ? ' (로컬)' : ''} · ${koTr.name}${koTr.isLocal ? ' (로컬)' : ''}`;
   document.getElementById('passage-title').textContent = ctx.title;
-  document.getElementById('passage-focus').textContent = ctx.focus;
+  const focusEl = document.getElementById('passage-focus');
+  const isBoilerplateFocus = !ctx.focus || ctx.focus.includes('모든 영단어를 탭해');
+  if (focusEl) {
+    focusEl.textContent = isBoilerplateFocus ? '' : ctx.focus;
+    focusEl.classList.toggle('hidden', isBoilerplateFocus);
+  }
+  renderRecentChaptersBar();
 
   const doneInActive = ctx.verses.filter(v => state.completedVerses[v.id]).length;
   document.getElementById('passage-progress-text').textContent = `${doneInActive}/${ctx.verses.length}절 체크`;
@@ -1217,10 +1260,10 @@ function renderReadingTab() {
             ${showEn ? `<p class="font-en leading-[1.72]" style="font-size: ${enSize}px; color: var(--text);">${renderHighlightedEnglish(enTxt, v.vocabIds)}</p>` : ''}
             ${showKo ? `<p class="font-ko-serif leading-[1.72]" style="font-size: ${koSize}px; color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
           </div>
-          ${currentMode === 'grammar' && !hasGrammarSegs ? `<p class="mt-2 text-[11px]" style="color: var(--text-soft);">※ 이 구절은 아직 인라인 문법 태그가 없습니다.</p>` : ''}
         `;
       })();
 
+      const showGrammarPanel = isGrammarOpen || (currentMode === 'grammar' && !!(v.grammarNote || (v.clauses && v.clauses.length)));
       return `
         <article class="surface-card rounded-2xl p-4 transition-all" data-verse-card="${escapeHtml(v.id)}">
           <div class="mb-2.5 flex items-center justify-between gap-2">
@@ -1249,15 +1292,15 @@ function renderReadingTab() {
             </div>
           </div>
           ${bodyHtml}
-          <div class="mt-3.5 flex items-center justify-between gap-2 border-t pt-2.5" style="border-color: var(--border);">
+          <div class="mt-3 flex items-center justify-between gap-2 border-t pt-2" style="border-color: var(--border);">
             <button type="button" data-action="toggle-grammar" data-verse-id="${escapeHtml(v.id)}"
               class="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold"
-              style="background-color: ${(isGrammarOpen || currentMode === 'grammar') ? 'var(--accent)' : 'var(--bg-subtle)'}; color: ${(isGrammarOpen || currentMode === 'grammar') ? 'var(--accent-text)' : 'var(--text)'};">
+              style="background-color: ${showGrammarPanel ? 'var(--accent)' : 'var(--bg-subtle)'}; color: ${showGrammarPanel ? 'var(--accent-text)' : 'var(--text)'};">
               <i data-lucide="notebook-pen" class="h-3.5 w-3.5"></i>
-              <span>${v.grammarNote ? '문법 노트' : '메모'} ${(isGrammarOpen || currentMode === 'grammar') ? '접기' : '보기'}</span>
+              <span>${v.grammarNote ? '문법 노트' : '메모'} ${showGrammarPanel ? '접기' : '보기'}</span>
             </button>
           </div>
-          <div id="grammar-panel-${escapeHtml(v.id)}" class="${(isGrammarOpen || currentMode === 'grammar') ? '' : 'hidden'} mt-3 space-y-3 rounded-2xl p-3.5" style="background-color: var(--bg-subtle);">
+          <div id="grammar-panel-${escapeHtml(v.id)}" class="${showGrammarPanel ? '' : 'hidden'} mt-3 space-y-3 rounded-2xl p-3.5" style="background-color: var(--bg-subtle);">
             ${clausesHtml ? `<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${clausesHtml}</div>` : ''}
             ${v.grammarNote ? `<div class="text-[13px] leading-relaxed" style="color: var(--text);"><span class="mr-1 font-bold" style="color: var(--accent);">해설</span>${escapeHtml(v.grammarNote)}</div>` : ''}
             <div>
@@ -1438,21 +1481,10 @@ function renderBooksCatalogModal() {
     }
   }
 
-  // Mobile 2-step vs Desktop 2-pane visibility
-  const listPane = document.getElementById('books-pane-list');
-  const chapPane = document.getElementById('books-pane-chapters');
-  if (listPane && chapPane) {
-    if (bookModalMobileView === 'chapters') {
-      listPane.classList.add('hidden', 'md:flex');
-      listPane.classList.remove('flex');
-      chapPane.classList.remove('hidden');
-      chapPane.classList.add('flex');
-    } else {
-      listPane.classList.remove('hidden');
-      listPane.classList.add('flex');
-      chapPane.classList.add('hidden', 'md:flex');
-      chapPane.classList.remove('flex');
-    }
+  // Mobile 2-step vs Desktop 2-pane visibility (controlled cleanly via CSS attribute)
+  const splitWrap = document.getElementById('books-split-wrap');
+  if (splitWrap) {
+    splitWrap.setAttribute('data-mobile-view', bookModalMobileView === 'chapters' ? 'chapters' : 'books');
   }
 
   // Tabs
@@ -2472,11 +2504,11 @@ document.getElementById('nav-chapter-select').addEventListener('change', (e) => 
 });
 document.getElementById('btn-prev-chapter').addEventListener('click', () => navigateAdjacentChapter(-1));
 document.getElementById('btn-next-chapter').addEventListener('click', () => navigateAdjacentChapter(1));
-document.querySelectorAll('[data-quick-jump]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const [bid, ch] = btn.dataset.quickJump.split(':');
-    navigateToBookChapter(bid, Number(ch));
-  });
+document.getElementById('recent-chapters-bar').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-recent-jump]');
+  if (!btn) return;
+  const [bid, ch] = btn.dataset.recentJump.split(':');
+  navigateToBookChapter(bid, Number(ch));
 });
 
 // 66-book modal
