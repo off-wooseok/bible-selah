@@ -161,6 +161,9 @@ let bookModalTab = 'all';
 let drawerBookId = null;
 let drawerCheckMode = false;
 let roundHistoryOpen = false;
+let bookModalQuery = '';
+let bookModalMobileView = 'books'; // 'books' | 'chapters' (on < 768px)
+let quickJumpTarget = null; // { bookId, chapter, label }
 let ttsPlayingVerseId = null;
 let ttsChapterPlaying = false;
 let ttsSessionToken = 0;
@@ -926,6 +929,32 @@ async function navigateToBookChapter(bookId, chNum = 1) {
   switchTab('read');
 }
 
+function getAdjacentChapterTarget(ctx, delta) {
+  if (!ctx || ctx.isCustom) return null;
+  const books = booksCatalog.books || [];
+  if (delta < 0) {
+    if (ctx.chapterNum > 1) return { bookId: ctx.bookId, chapterNum: ctx.chapterNum - 1 };
+    const idx = books.findIndex(b => b.id === ctx.bookId);
+    if (idx > 0) {
+      const prev = books[idx - 1];
+      return { bookId: prev.id, chapterNum: prev.chapters || 1 };
+    }
+    return null;
+  }
+  if (ctx.chapterNum < ctx.totalChapters) return { bookId: ctx.bookId, chapterNum: ctx.chapterNum + 1 };
+  const idx = books.findIndex(b => b.id === ctx.bookId);
+  if (idx >= 0 && idx + 1 < books.length) {
+    return { bookId: books[idx + 1].id, chapterNum: 1 };
+  }
+  return null;
+}
+
+async function navigateAdjacentChapter(delta) {
+  const ctx = getActiveChapterContext();
+  const target = getAdjacentChapterTarget(ctx, delta);
+  if (target) await navigateToBookChapter(target.bookId, target.chapterNum);
+}
+
 // =========================================================================
 // THEME / TAB / RENDER
 // =========================================================================
@@ -1007,8 +1036,8 @@ function renderReadingTab() {
     }).join('');
   }
 
-  document.getElementById('btn-prev-chapter').disabled = ctx.isCustom || ctx.chapterNum <= 1;
-  document.getElementById('btn-next-chapter').disabled = ctx.isCustom || ctx.chapterNum >= ctx.totalChapters;
+  document.getElementById('btn-prev-chapter').disabled = !getAdjacentChapterTarget(ctx, -1);
+  document.getElementById('btn-next-chapter').disabled = !getAdjacentChapterTarget(ctx, 1);
 
   // Active header metadata
   const enTr = getActiveTranslationName('en');
@@ -1253,28 +1282,26 @@ function renderReadingTab() {
     footerEl.innerHTML = '';
   } else {
     const isChRead = getReadChapters(ctx.bookId).includes(ctx.chapterNum);
+    const hasPrev = !!getAdjacentChapterTarget(ctx, -1);
+    const hasNext = !!getAdjacentChapterTarget(ctx, 1);
     footerEl.innerHTML = `
       <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
-        <button id="btn-footer-prev" type="button" ${ctx.chapterNum <= 1 ? 'disabled' : ''} class="btn-subtle rounded-full px-3.5 py-2 text-xs font-semibold disabled:opacity-40">‹ 이전</button>
+        <button id="btn-footer-prev" type="button" ${!hasPrev ? 'disabled' : ''} class="btn-subtle rounded-full px-3.5 py-2 text-xs font-semibold disabled:opacity-40">‹ 이전</button>
         <button id="btn-toggle-chapter-read" type="button"
           class="flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-all"
           style="border-color: ${isChRead ? 'var(--done-text)' : 'var(--border)'}; background-color: ${isChRead ? 'var(--done-bg)' : 'var(--bg-elevated)'}; color: ${isChRead ? 'var(--done-text)' : 'var(--text-muted)'};">
           <i data-lucide="${isChRead ? 'check-circle-2' : 'circle'}" class="h-3.5 w-3.5"></i>
           <span>${escapeHtml(ctx.title)} ${isChRead ? '읽음 완료 ✓' : '이 장 읽음 완료'}</span>
         </button>
-        <button id="btn-footer-next" type="button" ${ctx.chapterNum >= ctx.totalChapters ? 'disabled' : ''} class="btn-subtle rounded-full px-3.5 py-2 text-xs font-semibold disabled:opacity-40">다음 ›</button>
+        <button id="btn-footer-next" type="button" ${!hasNext ? 'disabled' : ''} class="btn-subtle rounded-full px-3.5 py-2 text-xs font-semibold disabled:opacity-40">다음 ›</button>
       </div>
     `;
     document.getElementById('btn-toggle-chapter-read').addEventListener('click', () => {
       toggleSingleChapterRead(ctx.bookId, ctx.chapterNum);
       renderReadingTab();
     });
-    document.getElementById('btn-footer-prev').addEventListener('click', () => {
-      if (ctx.chapterNum > 1) navigateToBookChapter(ctx.bookId, ctx.chapterNum - 1);
-    });
-    document.getElementById('btn-footer-next').addEventListener('click', () => {
-      if (ctx.chapterNum < ctx.totalChapters) navigateToBookChapter(ctx.bookId, ctx.chapterNum + 1);
-    });
+    document.getElementById('btn-footer-prev').addEventListener('click', () => navigateAdjacentChapter(-1));
+    document.getElementById('btn-footer-next').addEventListener('click', () => navigateAdjacentChapter(1));
   }
 
   updateOverallProgress();
@@ -1282,14 +1309,74 @@ function renderReadingTab() {
 }
 
 // =========================================================================
-// 66-BOOK CATALOG & TONGDOK MODAL
+// 66-BOOK CATALOG & TONGDOK MODAL (2-Pane Desktop Split / 2-Step Mobile)
 // =========================================================================
+const KO_BOOK_ABBR = {
+  '창': 'genesis', '출': 'exodus', '레': 'leviticus', '민': 'numbers', '신': 'deuteronomy',
+  '수': 'joshua', '삿': 'judges', '룻': 'ruth', '삼상': '1-samuel', '삼하': '2-samuel',
+  '왕상': '1-kings', '왕하': '2-kings', '대상': '1-chronicles', '대하': '2-chronicles',
+  '스': 'ezra', '느': 'nehemiah', '에': 'esther', '욥': 'job', '시': 'psalms', '잠': 'proverbs',
+  '전': 'ecclesiastes', '아': 'song-of-solomon', '사': 'isaiah', '렘': 'jeremiah', '애': 'lamentations',
+  '겔': 'ezekiel', '단': 'daniel', '호': 'hosea', '욜': 'joel', '암': 'amos', '옵': 'obadiah',
+  '욘': 'jonah', '미': 'micah', '나': 'nahum', '합': 'habakkuk', '습': 'zephaniah', '학': 'haggai',
+  '슥': 'zechariah', '말': 'malachi', '마': 'matthew', '막': 'mark', '눅': 'luke', '요': 'john',
+  '행': 'acts', '롬': 'romans', '고전': '1-corinthians', '고후': '2-corinthians', '갈': 'galatians',
+  '엡': 'ephesians', '빌': 'philippians', '골': 'colossians', '살전': '1-thessalonians',
+  '살후': '2-thessalonians', '딤전': '1-timothy', '딤후': '2-timothy', '딛': 'titus',
+  '몬': 'philemon', '히': 'hebrews', '약': 'james', '벧전': '1-peter', '벧후': '2-peter',
+  '요일': '1-john', '요이': '2-john', '요삼': '3-john', '유': 'jude', '계': 'revelation'
+};
+
+function parseQuickJumpQuery(rawQuery, books) {
+  const q = String(rawQuery || '').trim();
+  if (!q) return null;
+  const m = q.match(/^([가-힣A-Za-z0-9\s]+?)\s*(\d+)(?:[:장편]\s*\d*)?$/);
+  if (!m) return null;
+  const namePart = m[1].trim().toLowerCase();
+  const chNum = Number(m[2]);
+  if (!namePart || !chNum || chNum < 1) return null;
+
+  let book = null;
+  if (KO_BOOK_ABBR[namePart]) {
+    book = books.find(b => b.id === KO_BOOK_ABBR[namePart]);
+  }
+  if (!book) {
+    book = books.find(b => b.koName === namePart || b.enName.toLowerCase() === namePart);
+  }
+  if (!book) {
+    book = books.find(b => b.koName.startsWith(namePart) || b.enName.toLowerCase().startsWith(namePart));
+  }
+  if (!book) return null;
+  const clamped = Math.min(book.chapters, Math.max(1, chNum));
+  const unit = book.id === 'psalms' ? '편' : '장';
+  return { bookId: book.id, chapter: clamped, label: `${book.koName} ${clamped}${unit}으로 바로 이동` };
+}
+
+function openBooksModal(opts = {}) {
+  drawerCheckMode = false;
+  bookModalQuery = '';
+  bookModalMobileView = opts.mobileView || 'books';
+  const searchEl = document.getElementById('book-search-input');
+  if (searchEl) searchEl.value = '';
+  if (!drawerBookId || opts.focusActive) {
+    drawerBookId = !isCustomActive() ? state.activeBookId : 'genesis';
+  }
+  renderBooksCatalogModal();
+  const m = document.getElementById('books-modal');
+  m.classList.remove('hidden');
+  m.classList.add('flex');
+}
+
 function renderBooksCatalogModal() {
   const books = booksCatalog.books || [];
   const stats = getTongdokStats();
   const prevRounds = getCompletedRounds();
   const curRound = prevRounds + 1;
   const history = Array.isArray(state.readingHistory) ? state.readingHistory : [];
+
+  if (!drawerBookId || !books.some(b => b.id === drawerBookId)) {
+    drawerBookId = (!isCustomActive() && books.some(b => b.id === state.activeBookId)) ? state.activeBookId : (books[0]?.id || 'genesis');
+  }
 
   document.getElementById('tongdok-current-round').textContent = `현재 ${curRound}독 중`;
   document.getElementById('tongdok-prev-rounds').textContent = `${prevRounds}독`;
@@ -1302,9 +1389,9 @@ function renderBooksCatalogModal() {
 
   const histToggleBtn = document.getElementById('btn-toggle-round-history');
   if (histToggleBtn) {
-    histToggleBtn.textContent = history.length ? `이전 기록 (${history.length})` : '이전 기록';
+    histToggleBtn.textContent = roundHistoryOpen ? '회차 · 기록 ▴' : (history.length ? `회차 · 기록 (${history.length}) ▾` : '회차 · 기록 ▾');
     histToggleBtn.style.borderColor = roundHistoryOpen ? 'var(--accent)' : 'var(--border)';
-    histToggleBtn.style.color = roundHistoryOpen ? 'var(--accent)' : 'var(--text-muted)';
+    histToggleBtn.style.color = roundHistoryOpen ? 'var(--accent)' : 'var(--text)';
   }
 
   const histDrawer = document.getElementById('round-history-drawer');
@@ -1337,6 +1424,38 @@ function renderBooksCatalogModal() {
     }
   }
 
+  // Quick Jump Banner
+  quickJumpTarget = parseQuickJumpQuery(bookModalQuery, books);
+  const qjBtn = document.getElementById('btn-book-quick-jump');
+  if (qjBtn) {
+    if (quickJumpTarget) {
+      document.getElementById('book-quick-jump-label').textContent = quickJumpTarget.label;
+      qjBtn.classList.remove('hidden');
+      qjBtn.classList.add('flex');
+    } else {
+      qjBtn.classList.add('hidden');
+      qjBtn.classList.remove('flex');
+    }
+  }
+
+  // Mobile 2-step vs Desktop 2-pane visibility
+  const listPane = document.getElementById('books-pane-list');
+  const chapPane = document.getElementById('books-pane-chapters');
+  if (listPane && chapPane) {
+    if (bookModalMobileView === 'chapters') {
+      listPane.classList.add('hidden', 'md:flex');
+      listPane.classList.remove('flex');
+      chapPane.classList.remove('hidden');
+      chapPane.classList.add('flex');
+    } else {
+      listPane.classList.remove('hidden');
+      listPane.classList.add('flex');
+      chapPane.classList.add('hidden', 'md:flex');
+      chapPane.classList.remove('flex');
+    }
+  }
+
+  // Tabs
   document.querySelectorAll('.book-tab-btn').forEach(btn => {
     const active = btn.dataset.bookTab === bookModalTab;
     btn.classList.toggle('pill-active', active);
@@ -1344,79 +1463,101 @@ function renderBooksCatalogModal() {
     btn.style.color = active ? '' : 'var(--text-muted)';
   });
 
-  const drawer = document.getElementById('book-chapters-drawer');
-  if (drawerBookId) {
-    const meta = books.find(b => b.id === drawerBookId);
-    if (meta) {
-      const readList = getReadChapters(meta.id);
-      const isAllDone = readList.length >= meta.chapters;
-      document.getElementById('bcd-title').textContent = `${meta.koName} (${meta.enName})`;
-      document.getElementById('bcd-sub').textContent = drawerCheckMode
-        ? `체크 모드 · 장을 눌러 읽음 표시 (${readList.length}/${meta.chapters}장)`
-        : `장을 눌러 바로 읽기 (${readList.length}/${meta.chapters}장 읽음)`;
-      document.getElementById('bcd-toggle-all').textContent = isAllDone ? '전체 해제' : '전체 완료';
+  // Render Right Pane (Chapters of selected book)
+  const meta = books.find(b => b.id === drawerBookId);
+  if (meta) {
+    const readList = getReadChapters(meta.id);
+    const isAllDone = readList.length >= meta.chapters;
+    const unit = meta.id === 'psalms' ? '편' : '장';
+    document.getElementById('bcd-title').textContent = `${meta.koName} · ${meta.enName}`;
+    document.getElementById('bcd-sub').textContent = drawerCheckMode
+      ? `체크 모드 · ${unit} 번호를 눌러 읽음 표시 (${readList.length}/${meta.chapters}${unit})`
+      : `${unit} 번호를 누르면 바로 열립니다 (${readList.length}/${meta.chapters}${unit} 읽음)`;
+    document.getElementById('bcd-toggle-all').textContent = isAllDone ? '전체 해제' : '전체 완료';
 
-      const checkModeBtn = document.getElementById('bcd-check-mode');
-      if (checkModeBtn) {
-        checkModeBtn.textContent = drawerCheckMode ? '체크 중 ✓' : '통독 체크';
-        checkModeBtn.style.backgroundColor = drawerCheckMode ? 'var(--accent)' : '';
-        checkModeBtn.style.color = drawerCheckMode ? 'var(--accent-text)' : '';
-      }
+    const checkModeBtn = document.getElementById('bcd-check-mode');
+    if (checkModeBtn) {
+      checkModeBtn.textContent = drawerCheckMode ? '체크 중 ✓' : '통독 체크';
+      checkModeBtn.style.backgroundColor = drawerCheckMode ? 'var(--accent)' : '';
+      checkModeBtn.style.color = drawerCheckMode ? 'var(--accent-text)' : '';
+    }
 
-      document.getElementById('bcd-grid').innerHTML = Array.from({ length: meta.chapters }, (_, i) => {
-        const num = i + 1;
-        const done = readList.includes(num);
-        const isCurrent = !isCustomActive() && drawerBookId === state.activeBookId && num === Number(state.activeChapterNum);
-        const borderStyle = isCurrent
-          ? 'var(--accent)'
-          : (done ? 'var(--done-text)' : 'var(--border)');
-        const bgStyle = isCurrent
-          ? 'var(--accent-soft)'
-          : (done ? 'var(--done-bg)' : 'var(--bg-elevated)');
-        const colorStyle = isCurrent
-          ? 'var(--accent)'
-          : (done ? 'var(--done-text)' : 'var(--text)');
-        return `
-          <button type="button" data-drawer-ch="${num}"
-            class="flex h-8 items-center justify-center rounded-lg border text-[11px] font-semibold tabular-nums"
-            style="border-color: ${borderStyle}; background-color: ${bgStyle}; color: ${colorStyle}; ${isCurrent ? 'box-shadow: inset 0 0 0 1px var(--accent);' : ''}">
-            ${num}${done ? '✓' : ''}
-          </button>
-        `;
-      }).join('');
-      drawer.classList.remove('hidden');
-    } else drawer.classList.add('hidden');
-  } else drawer.classList.add('hidden');
+    document.getElementById('bcd-grid').innerHTML = Array.from({ length: meta.chapters }, (_, i) => {
+      const num = i + 1;
+      const done = readList.includes(num);
+      const isCurrent = !isCustomActive() && drawerBookId === state.activeBookId && num === Number(state.activeChapterNum);
+      const borderStyle = isCurrent
+        ? 'var(--accent)'
+        : (done ? 'var(--done-text)' : 'var(--border)');
+      const bgStyle = isCurrent
+        ? 'var(--accent)'
+        : (done ? 'var(--done-bg)' : 'var(--bg-elevated)');
+      const colorStyle = isCurrent
+        ? 'var(--accent-text)'
+        : (done ? 'var(--done-text)' : 'var(--text)');
+      return `
+        <button type="button" data-drawer-ch="${num}"
+          class="flex h-10 items-center justify-center rounded-xl border text-xs font-semibold tabular-nums transition-transform active:scale-95"
+          style="border-color: ${borderStyle}; background-color: ${bgStyle}; color: ${colorStyle};">
+          ${num}${done && !isCurrent ? '<span class="ml-0.5 text-[10px]">✓</span>' : ''}
+        </button>
+      `;
+    }).join('');
+  }
 
+  // Render Left Pane (66-Book Grid)
+  const qLower = bookModalQuery.trim().toLowerCase();
+  const qNameOnly = qLower.replace(/\s*\d+.*$/, '').trim();
   let filtered = books;
-  if (bookModalTab === 'loaded') filtered = books.filter(b => ['genesis', 'psalms', 'john', 'romans'].includes(b.id));
-  else if (bookModalTab === 'OT' || bookModalTab === 'NT') filtered = books.filter(b => b.testament === bookModalTab);
+  if (bookModalTab === 'OT' || bookModalTab === 'NT') {
+    filtered = filtered.filter(b => b.testament === bookModalTab);
+  }
+  if (qNameOnly) {
+    const abbrTarget = KO_BOOK_ABBR[qNameOnly];
+    filtered = filtered.filter(b =>
+      b.koName.toLowerCase().includes(qNameOnly) ||
+      b.enName.toLowerCase().includes(qNameOnly) ||
+      (abbrTarget && b.id === abbrTarget)
+    );
+  }
 
-  document.getElementById('books-catalog-list').innerHTML = filtered.map(b => {
-    const readCount = Math.min(getReadChapters(b.id).length, b.chapters);
-    const isBookDone = readCount >= b.chapters;
-    const isSelected = drawerBookId === b.id;
-    const hasStudyNotes = ['genesis', 'psalms', 'john', 'romans'].includes(b.id);
-    return `
-      <div class="flex flex-col rounded-xl border p-2.5 text-left"
-        style="border-color: ${isSelected ? 'var(--accent)' : (isBookDone ? 'var(--done-text)' : 'var(--border)')}; background-color: ${isSelected ? 'var(--accent-soft)' : (isBookDone ? 'var(--done-bg)' : 'var(--bg-elevated)')};">
-        <div class="flex items-start justify-between gap-1">
-          <button type="button" data-open-drawer="${escapeHtml(b.id)}" class="min-w-0 flex-1 text-left">
-            <div class="flex items-center gap-1">
-              <span class="truncate text-xs font-bold">${escapeHtml(b.koName)}</span>
-              ${hasStudyNotes ? `<span class="rounded px-1 text-[9px] font-semibold" style="background-color: var(--accent-soft); color: var(--accent);">해설</span>` : ''}
-            </div>
-            <span class="mt-0.5 block text-[10px] tabular-nums" style="color: var(--text-muted);">${readCount}/${b.chapters}장</span>
-          </button>
-          <button type="button" data-toggle-book="${escapeHtml(b.id)}" title="${isBookDone ? '전체 해제' : '책 전체 완료'}"
-            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border"
-            style="border-color: ${isBookDone ? 'var(--done-text)' : 'var(--border)'}; background-color: ${isBookDone ? 'var(--done-text)' : 'var(--bg)'}; color: ${isBookDone ? '#FFFFFF' : 'var(--text-soft)'};">
-            <i data-lucide="check" class="h-3.5 w-3.5"></i>
-          </button>
+  const listEl = document.getElementById('books-catalog-list');
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="col-span-full py-10 text-center text-xs" style="color: var(--text-soft);">"${escapeHtml(bookModalQuery)}"에 해당하는 책이 없습니다.</div>`;
+  } else {
+    listEl.innerHTML = filtered.map(b => {
+      const readCount = Math.min(getReadChapters(b.id).length, b.chapters);
+      const pct = b.chapters > 0 ? Math.round((readCount / b.chapters) * 100) : 0;
+      const isBookDone = readCount >= b.chapters;
+      const isSelected = drawerBookId === b.id;
+      const isReading = !isCustomActive() && state.activeBookId === b.id;
+      return `
+        <div class="relative flex flex-col overflow-hidden rounded-xl border transition-colors"
+          style="border-color: ${isSelected ? 'var(--accent)' : (isBookDone ? 'var(--done-text)' : 'var(--border)')}; background-color: ${isSelected ? 'var(--accent-soft)' : (isBookDone ? 'var(--done-bg)' : 'var(--bg-elevated)')};">
+          <div class="flex items-center justify-between gap-1 px-2.5 py-2">
+            <button type="button" data-open-drawer="${escapeHtml(b.id)}" class="min-w-0 flex-1 text-left">
+              <div class="flex items-center gap-1">
+                <span class="truncate text-[13px] font-bold" style="color: ${isSelected ? 'var(--accent)' : 'var(--text)'};">${escapeHtml(b.koName)}</span>
+                ${isReading ? `<span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background-color: var(--accent);" title="현재 읽는 책"></span>` : ''}
+              </div>
+              <div class="mt-0.5 flex items-center gap-1 text-[10px] tabular-nums" style="color: var(--text-muted);">
+                <span>${readCount}/${b.chapters}</span>
+                <span class="truncate opacity-70">· ${escapeHtml(b.enName)}</span>
+              </div>
+            </button>
+            <button type="button" data-toggle-book="${escapeHtml(b.id)}" title="${isBookDone ? '전체 해제' : '책 전체 완료'}"
+              class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border"
+              style="border-color: ${isBookDone ? 'var(--done-text)' : 'var(--border)'}; background-color: ${isBookDone ? 'var(--done-text)' : 'var(--bg)'}; color: ${isBookDone ? '#FFFFFF' : 'var(--text-soft)'};">
+              <i data-lucide="check" class="h-3 w-3"></i>
+            </button>
+          </div>
+          <div class="h-[2.5px] w-full" style="background-color: var(--border); opacity: 0.45;">
+            <div class="h-full" style="width: ${pct}%; background-color: ${isBookDone ? 'var(--done-text)' : 'var(--accent)'};"></div>
+          </div>
         </div>
-      </div>
-    `;
-  }).join('');
+      `;
+    }).join('');
+  }
   refreshIcons();
 }
 
@@ -2325,25 +2466,12 @@ function legacyCopy(text) {
 document.querySelectorAll('.nav-tab').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
 
 // Book & Chapter Navigator
-document.getElementById('btn-pick-book').addEventListener('click', () => {
-  drawerCheckMode = false;
-  if (!isCustomActive()) drawerBookId = state.activeBookId;
-  renderBooksCatalogModal();
-  const m = document.getElementById('books-modal');
-  m.classList.remove('hidden');
-  m.classList.add('flex');
-});
+document.getElementById('btn-pick-book').addEventListener('click', () => openBooksModal({ focusActive: true, mobileView: 'books' }));
 document.getElementById('nav-chapter-select').addEventListener('change', (e) => {
   navigateToBookChapter(state.activeBookId, Number(e.target.value));
 });
-document.getElementById('btn-prev-chapter').addEventListener('click', () => {
-  const ctx = getActiveChapterContext();
-  if (ctx && !ctx.isCustom && ctx.chapterNum > 1) navigateToBookChapter(ctx.bookId, ctx.chapterNum - 1);
-});
-document.getElementById('btn-next-chapter').addEventListener('click', () => {
-  const ctx = getActiveChapterContext();
-  if (ctx && !ctx.isCustom && ctx.chapterNum < ctx.totalChapters) navigateToBookChapter(ctx.bookId, ctx.chapterNum + 1);
-});
+document.getElementById('btn-prev-chapter').addEventListener('click', () => navigateAdjacentChapter(-1));
+document.getElementById('btn-next-chapter').addEventListener('click', () => navigateAdjacentChapter(1));
 document.querySelectorAll('[data-quick-jump]').forEach(btn => {
   btn.addEventListener('click', () => {
     const [bid, ch] = btn.dataset.quickJump.split(':');
@@ -2352,13 +2480,7 @@ document.querySelectorAll('[data-quick-jump]').forEach(btn => {
 });
 
 // 66-book modal
-document.getElementById('btn-open-books').addEventListener('click', () => {
-  drawerCheckMode = false;
-  renderBooksCatalogModal();
-  const m = document.getElementById('books-modal');
-  m.classList.remove('hidden');
-  m.classList.add('flex');
-});
+document.getElementById('btn-open-books').addEventListener('click', () => openBooksModal({ focusActive: true, mobileView: 'books' }));
 document.getElementById('btn-close-books').addEventListener('click', () => {
   const m = document.getElementById('books-modal');
   m.classList.add('hidden');
@@ -2367,12 +2489,47 @@ document.getElementById('btn-close-books').addEventListener('click', () => {
 document.getElementById('books-modal').addEventListener('click', (e) => {
   if (e.target.id === 'books-modal') { e.currentTarget.classList.add('hidden'); e.currentTarget.classList.remove('flex'); }
 });
-document.querySelectorAll('.book-tab-btn').forEach(btn => btn.addEventListener('click', () => { bookModalTab = btn.dataset.bookTab; renderBooksCatalogModal(); }));
+document.getElementById('book-search-input').addEventListener('input', (e) => {
+  bookModalQuery = e.target.value;
+  bookModalMobileView = 'books';
+  renderBooksCatalogModal();
+});
+document.getElementById('book-search-input').addEventListener('keydown', async (e) => {
+  if (e.key === 'Enter' && quickJumpTarget) {
+    e.preventDefault();
+    const t = quickJumpTarget;
+    const m = document.getElementById('books-modal');
+    m.classList.add('hidden');
+    m.classList.remove('flex');
+    await navigateToBookChapter(t.bookId, t.chapter);
+  }
+});
+document.getElementById('btn-book-quick-jump').addEventListener('click', async () => {
+  if (!quickJumpTarget) return;
+  const t = quickJumpTarget;
+  const m = document.getElementById('books-modal');
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+  await navigateToBookChapter(t.bookId, t.chapter);
+});
+document.querySelectorAll('.book-tab-btn').forEach(btn => btn.addEventListener('click', () => {
+  bookModalTab = btn.dataset.bookTab;
+  bookModalMobileView = 'books';
+  renderBooksCatalogModal();
+}));
 document.getElementById('books-catalog-list').addEventListener('click', (e) => {
   const tb = e.target.closest('[data-toggle-book]');
   if (tb) { toggleWholeBookRead(tb.dataset.toggleBook); renderBooksCatalogModal(); if (state.activeTab === 'read') renderReadingTab(); return; }
   const db = e.target.closest('[data-open-drawer]');
-  if (db) { drawerBookId = (drawerBookId === db.dataset.openDrawer) ? null : db.dataset.openDrawer; renderBooksCatalogModal(); }
+  if (db) {
+    drawerBookId = db.dataset.openDrawer;
+    bookModalMobileView = 'chapters';
+    renderBooksCatalogModal();
+  }
+});
+document.getElementById('bcd-back-mobile').addEventListener('click', () => {
+  bookModalMobileView = 'books';
+  renderBooksCatalogModal();
 });
 document.getElementById('btn-prev-rounds-dec').addEventListener('click', () => {
   const next = Math.max(0, getCompletedRounds() - 1);
@@ -2449,7 +2606,6 @@ document.getElementById('round-history-list').addEventListener('click', (e) => {
   showToast('통독 기록을 삭제했습니다.');
 });
 
-document.getElementById('bcd-close').addEventListener('click', () => { drawerBookId = null; drawerCheckMode = false; renderBooksCatalogModal(); });
 document.getElementById('bcd-toggle-all').addEventListener('click', () => { if (!drawerBookId) return; toggleWholeBookRead(drawerBookId); renderBooksCatalogModal(); if (state.activeTab === 'read') renderReadingTab(); });
 document.getElementById('bcd-check-mode').addEventListener('click', () => {
   drawerCheckMode = !drawerCheckMode;
