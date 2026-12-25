@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261225-5" />
+  <link rel="stylesheet" href="./styles.css?v=20261225-6" />
 </head>
 <body class="min-h-screen antialiased">
 
@@ -123,10 +123,22 @@
           <button type="button" data-layout="ko" class="layout-btn rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all">한글</button>
         </div>
 
-        <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted);">
-          <button id="btn-font-dec" type="button" class="flex h-7 w-7 items-center justify-center rounded-lg border font-semibold" style="border-color: var(--border); background-color: var(--bg-elevated);" title="글자 작게">가-</button>
-          <span id="font-size-label" class="w-8 text-center font-medium tabular-nums">17px</span>
-          <button id="btn-font-inc" type="button" class="flex h-7 w-7 items-center justify-center rounded-lg border font-semibold" style="border-color: var(--border); background-color: var(--bg-elevated);" title="글자 크게">가+</button>
+        <div class="flex flex-wrap items-center gap-2 text-xs" style="color: var(--text-muted);">
+          <div class="flex items-center gap-1">
+            <button id="btn-tts-chapter" type="button" title="이 장 영어 이어 듣기"
+              class="btn-subtle flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold">
+              <i data-lucide="volume-2" class="h-3.5 w-3.5"></i>
+              <span>듣기</span>
+            </button>
+            <button id="btn-tts-rate" type="button" title="재생 속도 변경 (0.8x / 1.0x / 1.2x)"
+              class="flex h-7 items-center justify-center rounded-lg border px-1.5 text-[10.5px] font-bold tabular-nums"
+              style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text-muted);">1.0x</button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="btn-font-dec" type="button" class="flex h-7 w-7 items-center justify-center rounded-lg border font-semibold" style="border-color: var(--border); background-color: var(--bg-elevated);" title="글자 작게">가-</button>
+            <span id="font-size-label" class="w-8 text-center font-medium tabular-nums">17px</span>
+            <button id="btn-font-inc" type="button" class="flex h-7 w-7 items-center justify-center rounded-lg border font-semibold" style="border-color: var(--border); background-color: var(--bg-elevated);" title="글자 크게">가+</button>
+          </div>
         </div>
       </div>
 
@@ -421,8 +433,13 @@
       <!-- Top Row: Word + Step Dots + Close -->
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-baseline gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
             <h3 id="vm-word" class="font-en text-[18px] font-semibold leading-tight"></h3>
+            <button id="btn-speak-word" type="button" title="영어 발음 듣기" aria-label="영어 발음 듣기"
+              class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors"
+              style="background-color: var(--accent-soft); color: var(--accent);">
+              <i data-lucide="volume-2" class="h-3.5 w-3.5"></i>
+            </button>
             <span id="vm-pron-short" class="text-[11px]" style="color: var(--text-soft);"></span>
           </div>
           <!-- Step 1: Curated 1-line meaning -->
@@ -483,7 +500,14 @@
             <p id="vm-confusing" class="mt-0.5 leading-relaxed"></p>
           </div>
           <div id="vm-example-box" class="rounded-xl border p-2.5" style="border-color: var(--border);">
-            <p id="vm-example-en" class="font-en text-[13px] leading-relaxed"></p>
+            <div class="flex items-start justify-between gap-2">
+              <p id="vm-example-en" class="font-en flex-1 text-[13px] leading-relaxed"></p>
+              <button id="btn-speak-example" type="button" title="예문 발음 듣기" aria-label="예문 발음 듣기"
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+                style="background-color: var(--bg-subtle); color: var(--accent);">
+                <i data-lucide="volume-2" class="h-3.5 w-3.5"></i>
+              </button>
+            </div>
             <p id="vm-example-ko" class="mt-0.5 text-[11px]" style="color: var(--text-muted);"></p>
           </div>
           <div id="vm-clauses-box" class="grid grid-cols-1 gap-1.5"></div>
@@ -757,6 +781,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="pointer-events-none fixed bottom-20 left-1/2 z-[70] hidden -translate-x-1/2 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-lg" style="background-color: #2B241E;"></div>
 
-  <script src="./app.js?v=20261225-5" defer></script>
+  <script src="./app.js?v=20261225-6" defer></script>
 </body>
 </html>

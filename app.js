@@ -15,6 +15,7 @@ const defaultState = {
   layout: 'stacked', // stacked | side | en | ko
   studyMode: 'clean', // clean | chunk | grammar
   fontSize: 17,
+  ttsRate: 1.0,
   showHighlights: true,
   activeTab: 'read', // read | vocab | review | add
   activeBookId: 'genesis',
@@ -151,6 +152,9 @@ let bookModalTab = 'all';
 let drawerBookId = null;
 let drawerCheckMode = false;
 let roundHistoryOpen = false;
+let ttsPlayingVerseId = null;
+let ttsChapterPlaying = false;
+let ttsSessionToken = 0;
 
 // =========================================================================
 // DATA LOADING (Lazy per-book fetch for instant mobile startup)
@@ -371,6 +375,164 @@ function refreshIcons() {
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
   }
+}
+
+// =========================================================================
+// ENGLISH PRONUNCIATION / SPEECH SYNTHESIS (TTS · 0 KB overhead)
+// =========================================================================
+function getTtsRate() {
+  const r = Number(state.ttsRate);
+  return [0.8, 1.0, 1.2].includes(r) ? r : 1.0;
+}
+
+function cleanSpeechText(raw) {
+  return String(raw || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\.\.\./g, ' ')
+    .replace(/[“”"‘’]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function pickEnglishVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  if (!voices.length) return null;
+  const preferred = [
+    v => /en[-_]US/i.test(v.lang) && /(Google US English|Natural|Samantha|Aria|Jenny|Guy|Alex)/i.test(v.name),
+    v => /en[-_]US/i.test(v.lang),
+    v => /^en/i.test(v.lang)
+  ];
+  for (const pred of preferred) {
+    const found = voices.find(pred);
+    if (found) return found;
+  }
+  return null;
+}
+
+function syncTtsUi() {
+  const chapterBtn = document.getElementById('btn-tts-chapter');
+  if (chapterBtn) {
+    chapterBtn.innerHTML = ttsChapterPlaying
+      ? `<i data-lucide="square" class="h-3 w-3"></i><span>정지</span>`
+      : `<i data-lucide="volume-2" class="h-3.5 w-3.5"></i><span>듣기</span>`;
+    chapterBtn.style.backgroundColor = ttsChapterPlaying ? 'var(--accent)' : '';
+    chapterBtn.style.color = ttsChapterPlaying ? 'var(--accent-text)' : '';
+    chapterBtn.style.borderColor = ttsChapterPlaying ? 'var(--accent)' : '';
+  }
+  const rateBtn = document.getElementById('btn-tts-rate');
+  if (rateBtn) {
+    rateBtn.textContent = `${getTtsRate().toFixed(1)}x`;
+  }
+  document.querySelectorAll('[data-verse-row], [data-verse-card]').forEach(el => {
+    const vid = el.dataset.verseRow || el.dataset.verseCard;
+    el.classList.toggle('is-speaking', !!ttsPlayingVerseId && vid === ttsPlayingVerseId);
+  });
+  refreshIcons();
+}
+
+function stopSpeech() {
+  ttsSessionToken++;
+  ttsPlayingVerseId = null;
+  ttsChapterPlaying = false;
+  if ('speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+  }
+  syncTtsUi();
+}
+
+function speakEnglishText(text, opts = {}) {
+  if (!('speechSynthesis' in window)) {
+    showToast('이 브라우저에서는 음성 듣기를 지원하지 않습니다.');
+    return;
+  }
+  const cleaned = cleanSpeechText(text);
+  if (!cleaned) return;
+  const token = ++ttsSessionToken;
+  ttsChapterPlaying = !!opts.isChapter;
+  ttsPlayingVerseId = opts.verseId || null;
+  try { window.speechSynthesis.cancel(); } catch (e) {}
+
+  const utter = new SpeechSynthesisUtterance(cleaned);
+  utter.lang = 'en-US';
+  const voice = pickEnglishVoice();
+  if (voice) utter.voice = voice;
+  utter.rate = opts.rate != null ? opts.rate : getTtsRate();
+
+  utter.onend = () => {
+    if (token !== ttsSessionToken) return;
+    if (typeof opts.onDone === 'function') {
+      opts.onDone();
+    } else {
+      ttsPlayingVerseId = null;
+      ttsChapterPlaying = false;
+      syncTtsUi();
+    }
+  };
+  utter.onerror = () => {
+    if (token !== ttsSessionToken) return;
+    ttsPlayingVerseId = null;
+    ttsChapterPlaying = false;
+    syncTtsUi();
+  };
+
+  syncTtsUi();
+  if (opts.scrollToVerse && opts.verseId) {
+    const target = document.querySelector(`[data-verse-row="${CSS.escape(opts.verseId)}"], [data-verse-card="${CSS.escape(opts.verseId)}"]`);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  window.speechSynthesis.speak(utter);
+}
+
+function speakSingleVerse(verseId) {
+  if (ttsPlayingVerseId === verseId && !ttsChapterPlaying) {
+    stopSpeech();
+    return;
+  }
+  const found = getVerseById(verseId);
+  if (!found || !found.verse) return;
+  const enTxt = getVerseEnText(found.verse);
+  if (!enTxt) return;
+  speakEnglishText(enTxt, { verseId, isChapter: false });
+}
+
+function playChapterAudio() {
+  if (ttsChapterPlaying) {
+    stopSpeech();
+    return;
+  }
+  const ctx = getActiveChapterContext();
+  if (!ctx || !ctx.verses || !ctx.verses.length) return;
+  const verses = ctx.verses.filter(v => !!getVerseEnText(v));
+  if (!verses.length) return;
+
+  let idx = 0;
+  if (focusedVerseId) {
+    const foundIdx = verses.findIndex(v => v.id === focusedVerseId);
+    if (foundIdx >= 0) idx = foundIdx;
+  }
+
+  const speakNext = () => {
+    if (idx >= verses.length) {
+      ttsPlayingVerseId = null;
+      ttsChapterPlaying = false;
+      syncTtsUi();
+      showToast(`${ctx.title} 듣기를 마쳤습니다.`);
+      return;
+    }
+    const v = verses[idx++];
+    speakEnglishText(getVerseEnText(v), {
+      verseId: v.id,
+      isChapter: true,
+      scrollToVerse: true,
+      onDone: speakNext
+    });
+  };
+  speakNext();
+}
+
+if ('speechSynthesis' in window) {
+  try { window.speechSynthesis.onvoiceschanged = () => { pickEnglishVoice(); }; } catch (e) {}
 }
 
 // =========================================================================
@@ -732,6 +894,7 @@ function toggleWholeBookRead(bookId) {
 }
 
 async function navigateToBookChapter(bookId, chNum = 1) {
+  stopSpeech();
   await ensureBookLoaded(bookId);
   state.activeBookId = bookId;
   state.activeChapterNum = chNum;
@@ -749,6 +912,8 @@ function applyThemeAndTypography() {
   document.getElementById('settings-font-val').textContent = `${state.fontSize}px`;
   document.getElementById('settings-font-range').value = state.fontSize;
   document.getElementById('toggle-vocab-highlights').checked = state.showHighlights;
+  const rateBtn = document.getElementById('btn-tts-rate');
+  if (rateBtn) rateBtn.textContent = `${getTtsRate().toFixed(1)}x`;
 
   document.querySelectorAll('.theme-choice-btn').forEach(btn => {
     const active = btn.dataset.themeChoice === state.theme;
@@ -779,6 +944,7 @@ function applyThemeAndTypography() {
 }
 
 function switchTab(tab) {
+  if (state.activeTab !== tab) stopSpeech();
   state.activeTab = tab;
   saveState();
   ['read', 'vocab', 'review', 'add'].forEach(t => {
@@ -878,6 +1044,12 @@ function renderReadingTab() {
           </div>
           ${isFocused ? `
             <div class="clean-inline-actions">
+              <button type="button" data-action="speak-verse" data-verse-id="${escapeHtml(v.id)}"
+                class="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
+                style="background-color: ${ttsPlayingVerseId === v.id ? 'var(--accent)' : 'var(--accent-soft)'}; color: ${ttsPlayingVerseId === v.id ? 'var(--accent-text)' : 'var(--accent)'};">
+                <i data-lucide="volume-2" class="h-3 w-3"></i>
+                <span>${ttsPlayingVerseId === v.id ? '정지' : '발음 듣기'}</span>
+              </button>
               <button type="button" data-action="toggle-grammar" data-verse-id="${escapeHtml(v.id)}"
                 class="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
                 style="background-color: ${isGrammarOpen ? 'var(--accent)' : 'var(--bg-subtle)'}; color: ${isGrammarOpen ? 'var(--accent-text)' : 'var(--text)'};">
@@ -996,7 +1168,7 @@ function renderReadingTab() {
       })();
 
       return `
-        <article class="surface-card rounded-2xl p-4 transition-all">
+        <article class="surface-card rounded-2xl p-4 transition-all" data-verse-card="${escapeHtml(v.id)}">
           <div class="mb-2.5 flex items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="flex h-6 min-w-6 items-center justify-center rounded-lg px-1.5 text-xs font-bold tabular-nums"
@@ -1004,6 +1176,11 @@ function renderReadingTab() {
               ${currentMode === 'grammar' ? tagsHtml : ''}
             </div>
             <div class="flex shrink-0 items-center gap-1">
+              <button type="button" data-action="speak-verse" data-verse-id="${escapeHtml(v.id)}" title="이 절 영어 듣기"
+                class="flex h-8 w-8 items-center justify-center rounded-lg"
+                style="background-color: ${ttsPlayingVerseId === v.id ? 'var(--accent)' : 'var(--bg-subtle)'}; color: ${ttsPlayingVerseId === v.id ? 'var(--accent-text)' : 'var(--accent)'};">
+                <i data-lucide="volume-2" class="h-4 w-4"></i>
+              </button>
               <button type="button" data-action="bookmark" data-verse-id="${escapeHtml(v.id)}" title="북마크"
                 class="flex h-8 w-8 items-center justify-center rounded-lg"
                 style="background-color: ${isBookmarked ? 'var(--vocab-bg)' : 'var(--bg-subtle)'}; color: ${isBookmarked ? 'var(--vocab-text)' : 'var(--text-soft)'};">
@@ -1399,6 +1576,11 @@ function renderVocabTab() {
           <div class="min-w-0 cursor-pointer" data-vocab-id="${w.id}">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-en text-lg font-semibold">${escapeHtml(w.word)}</span>
+              <button type="button" data-action="speak-word" data-speak-text="${escapeHtml(w.word)}" title="발음 듣기" aria-label="발음 듣기"
+                class="flex h-6 w-6 items-center justify-center rounded-full"
+                style="background-color: var(--accent-soft); color: var(--accent);">
+                <i data-lucide="volume-2" class="h-3.5 w-3.5"></i>
+              </button>
               <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--bg-subtle); color: var(--text-muted);">${escapeHtml(w.ref || '')}</span>
               ${mastery === 'known' ? `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--done-bg); color: var(--done-text);">알고 있음</span>` : ''}
               ${mastery === 'review' ? `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--warn-bg); color: var(--warn-text);">다시 보기</span>` : ''}
@@ -1466,7 +1648,14 @@ function renderFlashcard() {
       <div id="fc-inner" class="flip-inner cursor-pointer ${flashcardFlipped ? 'is-flipped' : ''}">
         <div class="flip-face surface-card flex flex-col items-center justify-center rounded-3xl p-6 text-center">
           <span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style="background-color: var(--accent-soft); color: var(--accent);">${escapeHtml(card.ref || '')}</span>
-          <h3 class="font-en mt-5 text-3xl font-semibold">${escapeHtml(card.word)}</h3>
+          <div class="mt-5 flex items-center justify-center gap-2">
+            <h3 class="font-en text-3xl font-semibold">${escapeHtml(card.word)}</h3>
+            <button type="button" id="btn-fc-speak" title="발음 듣기" aria-label="발음 듣기"
+              class="flex h-8 w-8 items-center justify-center rounded-full"
+              style="background-color: var(--accent-soft); color: var(--accent);">
+              <i data-lucide="volume-2" class="h-4 w-4"></i>
+            </button>
+          </div>
           <p class="mt-2 text-xs" style="color: var(--text-soft);">${escapeHtml(card.pron || '')} · ${escapeHtml(card.pos || '')}</p>
         </div>
         <div class="flip-face flip-back surface-card flex flex-col justify-center rounded-3xl p-6">
@@ -1485,6 +1674,10 @@ function renderFlashcard() {
       <button type="button" id="btn-fc-next" class="btn-subtle rounded-xl px-4 py-2 text-xs font-semibold">다음</button>
     </div>
   `;
+  document.getElementById('btn-fc-speak')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    speakEnglishText(card.word, { rate: Math.min(getTtsRate(), 0.95) });
+  });
   document.getElementById('fc-inner').addEventListener('click', () => { flashcardFlipped = !flashcardFlipped; document.getElementById('fc-inner').classList.toggle('is-flipped', flashcardFlipped); });
   document.getElementById('btn-fc-prev').addEventListener('click', () => { flashcardIndex = (flashcardIndex - 1 + pool.length) % pool.length; flashcardFlipped = false; renderFlashcard(); });
   document.getElementById('btn-fc-next').addEventListener('click', () => { flashcardIndex = (flashcardIndex + 1) % pool.length; flashcardFlipped = false; renderFlashcard(); });
@@ -1912,6 +2105,15 @@ document.querySelectorAll('.layout-modal-btn').forEach(btn => btn.addEventListen
 function setFontSize(val) { state.fontSize = Math.min(24, Math.max(14, Number(val))); saveState(); applyThemeAndTypography(); renderReadingTab(); }
 document.getElementById('btn-font-dec').addEventListener('click', () => setFontSize(state.fontSize - 1));
 document.getElementById('btn-font-inc').addEventListener('click', () => setFontSize(state.fontSize + 1));
+document.getElementById('btn-tts-chapter').addEventListener('click', playChapterAudio);
+document.getElementById('btn-tts-rate').addEventListener('click', () => {
+  const rates = [0.8, 1.0, 1.2];
+  const next = rates[(rates.indexOf(getTtsRate()) + 1) % rates.length];
+  state.ttsRate = next;
+  saveState();
+  syncTtsUi();
+  showToast(`음성 속도 ${next.toFixed(1)}x`);
+});
 document.getElementById('settings-font-range').addEventListener('input', (e) => setFontSize(e.target.value));
 document.getElementById('toggle-vocab-highlights').addEventListener('change', (e) => { state.showHighlights = e.target.checked; saveState(); renderReadingTab(); });
 
@@ -1943,6 +2145,10 @@ document.getElementById('tab-read').addEventListener('click', (e) => {
   }
   const verseId = actionBtn.dataset.verseId;
   const action = actionBtn.dataset.action;
+  if (action === 'speak-verse') {
+    speakSingleVerse(verseId);
+    return;
+  }
   if (action === 'bookmark') {
     if (state.bookmarkedVerses[verseId]) delete state.bookmarkedVerses[verseId];
     else state.bookmarkedVerses[verseId] = true;
@@ -1968,6 +2174,14 @@ document.getElementById('verses-container').addEventListener('input', (e) => {
 });
 
 // Popover bindings
+document.getElementById('btn-speak-word').addEventListener('click', () => {
+  const txt = document.getElementById('vm-word').textContent;
+  speakEnglishText(txt, { rate: Math.min(getTtsRate(), 0.95) });
+});
+document.getElementById('btn-speak-example').addEventListener('click', () => {
+  const txt = document.getElementById('vm-example-en').textContent;
+  speakEnglishText(txt);
+});
 document.getElementById('btn-close-vocab').addEventListener('click', closeVocabModal);
 document.getElementById('vocab-modal').addEventListener('click', (e) => { if (e.target.id === 'vocab-modal') closeVocabModal(); });
 document.getElementById('btn-step-advance').addEventListener('click', () => applyPopoverStep(popStep >= 3 ? 1 : popStep + 1));
@@ -2037,6 +2251,11 @@ document.getElementById('vocab-list').addEventListener('click', (e) => {
   if (e.target.closest('[data-action="load-more-vocab"]')) {
     vocabVisibleLimit += 40;
     renderVocabTab();
+    return;
+  }
+  const sp = e.target.closest('[data-action="speak-word"]');
+  if (sp) {
+    speakEnglishText(sp.dataset.speakText, { rate: Math.min(getTtsRate(), 0.95) });
     return;
   }
   const sb = e.target.closest('[data-action="quick-save-vocab"]');

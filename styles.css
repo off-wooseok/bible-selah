@@ -422,6 +422,12 @@
   background-color: color-mix(in srgb, var(--accent-soft) 50%, transparent);
 }
 
+.clean-verse-row.is-speaking,
+article.is-speaking {
+  background-color: color-mix(in srgb, var(--accent-soft) 72%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 .verse-sup {
   display: inline;
   font-family: 'Noto Sans KR', sans-serif;
