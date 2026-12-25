@@ -158,6 +158,15 @@ let notesFilter = 'all'; // all | memo | bookmark
 let notesQuery = '';
 let notesEditingVerseId = null;
 let notesRenderSeq = 0;
+let searchScope = 'all'; // all | OT | NT | current
+let searchLang = 'both'; // both | ko | en
+let searchResultsCache = [];
+let searchVisibleLimit = 50;
+let searchLastTerms = [];
+let searchInProgress = false;
+let searchRunSeq = 0;
+let deferredPwaPrompt = null;
+let offlineDownloadRunning = false;
 let reviewMode = 'flashcard';
 let reviewSource = 'all';
 let flashcardIndex = 0;
@@ -1004,6 +1013,9 @@ async function navigateAdjacentChapter(delta) {
 // =========================================================================
 function applyThemeAndTypography() {
   document.documentElement.setAttribute('data-theme', state.theme);
+  const themeColors = { sepia: '#F5EFE4', light: '#F8F7F4', dark: '#15171A' };
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute('content', themeColors[state.theme] || '#F5EFE4');
   document.getElementById('font-size-label').textContent = `${state.fontSize}px`;
   document.getElementById('settings-font-val').textContent = `${state.fontSize}px`;
   document.getElementById('settings-font-range').value = state.fontSize;
@@ -2059,6 +2071,362 @@ async function renderNotesTab() {
 }
 
 // =========================================================================
+// FULL-BIBLE KEYWORD SEARCH (66권 한영 본문 검색 · 0 KB 초기 로딩)
+// =========================================================================
+function escapeRegex(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function highlightSearchText(text, terms) {
+  const safe = escapeHtml(text);
+  if (!terms || !terms.length) return safe;
+  const pattern = terms.map(t => escapeRegex(escapeHtml(t))).filter(Boolean).join('|');
+  if (!pattern) return safe;
+  return safe.replace(new RegExp(`(${pattern})`, 'gi'), '<mark class="search-mark">$1</mark>');
+}
+
+function getBooksForSearchScope(scope) {
+  const all = (booksCatalog.books || []).filter(b => b.available);
+  if (scope === 'OT') return all.filter(b => b.testament === 'OT');
+  if (scope === 'NT') return all.filter(b => b.testament === 'NT');
+  if (scope === 'current') {
+    const cur = all.find(b => b.id === state.activeBookId);
+    return cur ? [cur] : all.slice(0, 1);
+  }
+  return all;
+}
+
+async function ensureBooksLoadedBatch(bookList, onProgress) {
+  const missing = bookList.filter(b => !loadedBooksCache[b.id]);
+  const total = bookList.length;
+  let loaded = total - missing.length;
+  if (onProgress) onProgress(loaded, total);
+  if (!missing.length) return;
+
+  const BATCH_SIZE = 10;
+  for (let i = 0; i < missing.length; i += BATCH_SIZE) {
+    const slice = missing.slice(i, i + BATCH_SIZE);
+    await Promise.all(slice.map(async (b) => {
+      try {
+        await ensureBookLoaded(b.id);
+      } catch (e) {}
+      loaded++;
+      if (onProgress) onProgress(loaded, total);
+    }));
+  }
+}
+
+function syncSearchScopeButtons() {
+  document.querySelectorAll('.search-scope-btn').forEach(btn => {
+    const active = btn.dataset.searchScope === searchScope;
+    btn.style.borderColor = active ? 'var(--accent)' : 'var(--border)';
+    btn.style.backgroundColor = active ? 'var(--accent)' : 'var(--bg-elevated)';
+    btn.style.color = active ? 'var(--accent-text)' : 'var(--text)';
+  });
+  const langEl = document.getElementById('search-lang-select');
+  if (langEl) langEl.value = searchLang;
+}
+
+function renderSearchEmptyPrompt() {
+  const statusEl = document.getElementById('search-status-line');
+  const listEl = document.getElementById('search-results-list');
+  if (statusEl) statusEl.textContent = '여러 단어를 띄어 쓰면 모두 포함된 절을 찾습니다 (예: 사랑 은혜, light darkness)';
+  if (!listEl) return;
+  const samples = ['사랑', '목자', '평안', '소망', 'shepherd', 'beginning', 'grace'];
+  listEl.innerHTML = `
+    <div class="rounded-2xl border p-5 text-center" style="border-color: var(--border); background-color: var(--bg-subtle);">
+      <p class="text-xs font-semibold" style="color: var(--text);">66권 전체(31,000여 절)에서 한글·영어 본문을 바로 검색합니다</p>
+      <p class="mt-1 text-[11px]" style="color: var(--text-muted);">처음 전체 검색 시 성경 데이터를 자동으로 불러와 기기에 저장하므로 다음부터는 오프라인에서도 즉시 검색됩니다.</p>
+      <div class="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+        ${samples.map(w => `
+          <button type="button" data-search-sample="${escapeHtml(w)}"
+            class="btn-subtle rounded-full px-3 py-1 text-xs font-semibold">${escapeHtml(w)}</button>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderSearchResultsList() {
+  const listEl = document.getElementById('search-results-list');
+  if (!listEl) return;
+  if (!searchResultsCache.length) {
+    listEl.innerHTML = `
+      <div class="rounded-2xl border p-8 text-center" style="border-color: var(--border); background-color: var(--bg-subtle);">
+        <p class="text-sm font-semibold">일치하는 성경 구절이 없습니다</p>
+        <p class="mt-1 text-xs" style="color: var(--text-muted);">다른 단어로 검색하거나 범위·언어 필터를 확인해 보세요.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const visible = searchResultsCache.slice(0, searchVisibleLimit);
+  const remain = searchResultsCache.length - visible.length;
+  listEl.innerHTML = visible.map(item => `
+    <button type="button" data-search-jump="${escapeHtml(item.verseId)}"
+      class="block w-full rounded-2xl border p-3.5 text-left transition-colors hover:border-[var(--accent)]"
+      style="border-color: var(--border); background-color: var(--bg-elevated);">
+      <div class="flex items-center justify-between gap-2">
+        <span class="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+          style="background-color: var(--accent-soft); color: var(--accent);">${escapeHtml(item.label)}</span>
+        <span class="flex items-center gap-0.5 text-[11px] font-semibold" style="color: var(--text-soft);">
+          <span>본문 이동</span>
+          <i data-lucide="arrow-up-right" class="h-3 w-3"></i>
+        </span>
+      </div>
+      ${searchLang !== 'ko' ? `<p class="font-en mt-2 text-[13px] leading-[1.6]" style="color: var(--text);">${highlightSearchText(item.enText, searchLastTerms)}</p>` : ''}
+      ${searchLang !== 'en' ? `<p class="font-ko-serif mt-1 text-[12.5px] leading-[1.6]" style="color: var(--text-muted);">${highlightSearchText(item.koText, searchLastTerms)}</p>` : ''}
+    </button>
+  `).join('') + (remain > 0 ? `
+    <button type="button" data-action="search-load-more"
+      class="btn-subtle w-full rounded-xl py-2.5 text-xs font-semibold">
+      더 보기 (${remain.toLocaleString()}절 남음)
+    </button>
+  ` : '');
+  refreshIcons();
+}
+
+async function runBibleSearch() {
+  const input = document.getElementById('bible-search-input');
+  const raw = (input ? input.value : '').trim();
+  if (!raw) {
+    searchResultsCache = [];
+    renderSearchEmptyPrompt();
+    return;
+  }
+
+  const terms = raw.split(/\s+/).map(t => t.toLowerCase()).filter(Boolean);
+  // Guard against single-letter English queries matching almost every verse
+  if (terms.length === 1 && /^[a-z0-9]$/.test(terms[0])) {
+    const statusEl = document.getElementById('search-status-line');
+    if (statusEl) statusEl.textContent = '영어 검색은 2글자 이상 입력해 주세요.';
+    return;
+  }
+
+  const seq = ++searchRunSeq;
+  searchInProgress = true;
+  searchVisibleLimit = 50;
+  searchLastTerms = terms;
+
+  const targetBooks = getBooksForSearchScope(searchScope);
+  const progressWrap = document.getElementById('search-progress-wrap');
+  const progressBar = document.getElementById('search-progress-bar');
+  const progressText = document.getElementById('search-progress-text');
+  const statusEl = document.getElementById('search-status-line');
+
+  const missingCount = targetBooks.filter(b => !loadedBooksCache[b.id]).length;
+  if (missingCount > 0 && progressWrap) {
+    progressWrap.classList.remove('hidden');
+    if (statusEl) statusEl.textContent = '성경 본문을 불러온 뒤 검색합니다...';
+  }
+
+  const t0 = performance.now();
+  await ensureBooksLoadedBatch(targetBooks, (done, total) => {
+    if (seq !== searchRunSeq) return;
+    if (progressBar) progressBar.style.width = `${Math.round((done / Math.max(1, total)) * 100)}%`;
+    if (progressText) progressText.textContent = `성경 본문 준비 중... ${done}/${total}권`;
+  });
+
+  if (seq !== searchRunSeq) return;
+  if (progressWrap) progressWrap.classList.add('hidden');
+
+  const matches = [];
+  for (const meta of targetBooks) {
+    const book = loadedBooksCache[meta.id];
+    if (!book || !Array.isArray(book.chapters)) continue;
+    for (const ch of book.chapters) {
+      for (const v of (ch.verses || [])) {
+        const koText = getVerseKoText(v) || '';
+        const enText = getVerseEnText(v) || '';
+        const haystack =
+          searchLang === 'ko' ? koText.toLowerCase() :
+          searchLang === 'en' ? enText.toLowerCase() :
+          `${koText} ${enText}`.toLowerCase();
+
+        let allMatched = true;
+        for (let i = 0; i < terms.length; i++) {
+          if (!haystack.includes(terms[i])) {
+            allMatched = false;
+            break;
+          }
+        }
+        if (allMatched) {
+          matches.push({
+            verseId: v.id,
+            label: `${meta.koName} ${ch.chapter}:${v.num}`,
+            enText,
+            koText
+          });
+        }
+      }
+    }
+  }
+
+  const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
+  searchResultsCache = matches;
+  searchInProgress = false;
+
+  const scopeLabel = searchScope === 'all' ? '전체 66권' : (searchScope === 'OT' ? '구약' : (searchScope === 'NT' ? '신약' : '현재 책'));
+  if (statusEl) {
+    statusEl.textContent = `${scopeLabel}에서 "${raw}" 검색 결과: ${matches.length.toLocaleString()}절 (${elapsedSec}초)`;
+  }
+  renderSearchResultsList();
+  updateOfflineStatusUi();
+}
+
+function openSearchModal() {
+  syncSearchScopeButtons();
+  const modal = document.getElementById('search-modal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  const input = document.getElementById('bible-search-input');
+  if (!input.value.trim() && !searchResultsCache.length) {
+    renderSearchEmptyPrompt();
+  }
+  refreshIcons();
+  requestAnimationFrame(() => input && input.focus());
+}
+
+function closeSearchModal() {
+  const modal = document.getElementById('search-modal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+// =========================================================================
+// PWA OFFLINE APP & FULL 66-BOOK CACHE
+// =========================================================================
+const SW_DATA_CACHE_NAME = 'bible-selah-data-v1';
+
+async function countCachedBibleBooks() {
+  if (!('caches' in window)) return 0;
+  try {
+    const cache = await caches.open(SW_DATA_CACHE_NAME);
+    const keys = await cache.keys();
+    const bookPaths = new Set();
+    for (const req of keys) {
+      const m = req.url.match(/\/data\/bible\/([^/?#]+)\.json/);
+      if (m) bookPaths.add(m[1]);
+    }
+    return bookPaths.size;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function updateOfflineStatusUi() {
+  const badge = document.getElementById('offline-status-badge');
+  const btn = document.getElementById('btn-offline-download-all');
+  const installBtn = document.getElementById('btn-pwa-install');
+  if (installBtn) {
+    installBtn.classList.toggle('hidden', !deferredPwaPrompt);
+    installBtn.classList.toggle('flex', !!deferredPwaPrompt);
+  }
+  if (!badge) return;
+  if (!('caches' in window)) {
+    badge.textContent = '미지원';
+    return;
+  }
+  const total = (booksCatalog.books || []).length || 66;
+  const cachedCount = await countCachedBibleBooks();
+  if (cachedCount >= total) {
+    badge.textContent = `${cachedCount}/${total}권 저장 완료 ✓`;
+    badge.style.backgroundColor = 'var(--done-bg)';
+    badge.style.color = 'var(--done-text)';
+    if (btn && !offlineDownloadRunning) {
+      btn.innerHTML = `<i data-lucide="check-circle-2" class="h-3.5 w-3.5"></i><span>66권 전체 오프라인 저장 완료 (다시 확인)</span>`;
+    }
+  } else {
+    badge.textContent = `${cachedCount}/${total}권 저장됨`;
+    badge.style.backgroundColor = cachedCount > 0 ? 'var(--accent-soft)' : 'var(--bg-subtle)';
+    badge.style.color = cachedCount > 0 ? 'var(--accent)' : 'var(--text-soft)';
+  }
+  refreshIcons();
+}
+
+async function downloadAllBooksOffline() {
+  if (offlineDownloadRunning) return;
+  if (!('caches' in window)) {
+    showToast('이 브라우저에서는 오프라인 캐시를 지원하지 않습니다.');
+    return;
+  }
+  const books = (booksCatalog.books || []).filter(b => b.available && b.file);
+  if (!books.length) return;
+
+  offlineDownloadRunning = true;
+  const wrap = document.getElementById('offline-progress-wrap');
+  const bar = document.getElementById('offline-progress-bar');
+  const txt = document.getElementById('offline-progress-text');
+  const btn = document.getElementById('btn-offline-download-all');
+  if (wrap) wrap.classList.remove('hidden');
+  if (btn) btn.disabled = true;
+
+  try {
+    const cache = await caches.open(SW_DATA_CACHE_NAME);
+    const urls = books.map(b => b.file);
+    STUDY_BOOK_IDS.forEach(bid => urls.push(`./data/study/books/${bid}.json?v=20261225-10`));
+    const total = urls.length;
+    let done = 0;
+    let failed = 0;
+
+    const BATCH = 8;
+    for (let i = 0; i < urls.length; i += BATCH) {
+      const slice = urls.slice(i, i + BATCH);
+      await Promise.all(slice.map(async (u) => {
+        try {
+          const existing = await cache.match(u, { ignoreSearch: true });
+          if (!existing) {
+            const res = await fetch(u);
+            if (res && res.ok) await cache.put(u, res.clone());
+            else failed++;
+          }
+        } catch (e) {
+          failed++;
+        }
+        done++;
+        if (bar) bar.style.width = `${Math.round((done / total) * 100)}%`;
+        if (txt) txt.textContent = `오프라인 저장 중... ${done}/${total}`;
+      }));
+    }
+
+    if (failed === 0) {
+      showToast('66권 전체 오프라인 저장 완료! 인터넷 없이도 읽을 수 있어요.');
+    } else {
+      showToast(`${total - failed}/${total}개 저장 완료 (${failed}개 실패 · 온라인에서 다시 시도해 주세요)`);
+    }
+  } catch (err) {
+    showToast('오프라인 저장 중 오류가 발생했습니다.');
+  } finally {
+    offlineDownloadRunning = false;
+    if (btn) btn.disabled = false;
+    if (wrap) wrap.classList.add('hidden');
+    await updateOfflineStatusUi();
+  }
+}
+
+function initPwaSupport() {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPwaPrompt = e;
+    updateOfflineStatusUi();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredPwaPrompt = null;
+    updateOfflineStatusUi();
+    showToast('Bible Selah 앱이 홈 화면에 설치되었습니다!');
+  });
+
+  window.addEventListener('offline', () => {
+    showToast('오프라인 상태입니다 · 저장된 성경을 계속 읽을 수 있어요.');
+  });
+}
+
+// =========================================================================
 // VOCAB, REVIEW, ADD TABS
 // =========================================================================
 function renderVocabTab() {
@@ -2828,6 +3196,45 @@ document.getElementById('recent-chapters-bar').addEventListener('click', (e) => 
   navigateToBookChapter(bid, Number(ch));
 });
 
+// Search Modal events
+document.getElementById('btn-open-search').addEventListener('click', openSearchModal);
+document.getElementById('btn-close-search').addEventListener('click', closeSearchModal);
+document.getElementById('search-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'search-modal') closeSearchModal();
+});
+document.getElementById('bible-search-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  runBibleSearch();
+});
+document.querySelectorAll('.search-scope-btn').forEach(btn => btn.addEventListener('click', () => {
+  searchScope = btn.dataset.searchScope;
+  syncSearchScopeButtons();
+  if (document.getElementById('bible-search-input').value.trim()) runBibleSearch();
+}));
+document.getElementById('search-lang-select').addEventListener('change', (e) => {
+  searchLang = e.target.value;
+  if (document.getElementById('bible-search-input').value.trim()) runBibleSearch();
+});
+document.getElementById('search-results-list').addEventListener('click', async (e) => {
+  const sampleBtn = e.target.closest('[data-search-sample]');
+  if (sampleBtn) {
+    document.getElementById('bible-search-input').value = sampleBtn.dataset.searchSample;
+    runBibleSearch();
+    return;
+  }
+  if (e.target.closest('[data-action="search-load-more"]')) {
+    searchVisibleLimit += 50;
+    renderSearchResultsList();
+    return;
+  }
+  const jumpBtn = e.target.closest('[data-search-jump]');
+  if (jumpBtn) {
+    const vid = jumpBtn.dataset.searchJump;
+    closeSearchModal();
+    await jumpToVerse(vid);
+  }
+});
+
 // 66-book modal
 document.getElementById('btn-open-books').addEventListener('click', () => openBooksModal({ focusActive: true, mobileView: 'books' }));
 document.getElementById('btn-close-books').addEventListener('click', () => {
@@ -2985,8 +3392,17 @@ document.getElementById('btn-theme-cycle').addEventListener('click', () => {
 document.getElementById('btn-open-settings').addEventListener('click', () => {
   renderLocalTranslationsUI();
   renderSyncUi();
+  updateOfflineStatusUi();
   const m = document.getElementById('settings-modal');
   m.classList.remove('hidden'); m.classList.add('flex');
+});
+document.getElementById('btn-offline-download-all').addEventListener('click', downloadAllBooksOffline);
+document.getElementById('btn-pwa-install').addEventListener('click', async () => {
+  if (!deferredPwaPrompt) return;
+  deferredPwaPrompt.prompt();
+  try { await deferredPwaPrompt.userChoice; } catch (e) {}
+  deferredPwaPrompt = null;
+  updateOfflineStatusUi();
 });
 document.getElementById('btn-sync-header').addEventListener('click', () => {
   if (getSyncConfig()) {
@@ -3347,21 +3763,28 @@ document.getElementById('confirm-cancel').addEventListener('click', closeConfirm
 document.getElementById('confirm-ok').addEventListener('click', () => { const fn = pendingConfirmCallback; closeConfirm(); if (typeof fn === 'function') fn(); });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    closeVocabModal(); closeConfirm();
+    closeVocabModal(); closeConfirm(); closeSearchModal();
     ['settings-modal', 'books-modal', 'contact-modal'].forEach(id => { const m = document.getElementById(id); m.classList.add('hidden'); m.classList.remove('flex'); });
     return;
   }
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  const anyModalOpen =
+    !document.getElementById('vocab-modal').classList.contains('is-hidden') ||
+    ['settings-modal', 'books-modal', 'contact-modal', 'confirm-modal', 'search-modal'].some(id => !document.getElementById(id).classList.contains('hidden'));
+
+  if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !isTyping && !anyModalOpen)) {
+    e.preventDefault();
+    openSearchModal();
+    return;
+  }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    const tag = (document.activeElement && document.activeElement.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    const anyModalOpen =
-      !document.getElementById('vocab-modal').classList.contains('is-hidden') ||
-      ['settings-modal', 'books-modal', 'contact-modal', 'confirm-modal'].some(id => !document.getElementById(id).classList.contains('hidden'));
-    if (anyModalOpen || state.activeTab !== 'read') return;
+    if (isTyping || anyModalOpen || state.activeTab !== 'read') return;
     navigateAdjacentChapter(e.key === 'ArrowLeft' ? -1 : 1);
   }
 });
 
 // INIT
 applyThemeAndTypography();
+initPwaSupport();
 bootstrapData();

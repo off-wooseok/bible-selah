@@ -593,3 +593,12 @@ article.is-speaking {
     display: flex;
   }
 }
+
+/* === Search Keyword Highlight === */
+.search-mark {
+  background-color: var(--vocab-bg);
+  color: var(--vocab-text);
+  border-radius: 4px;
+  padding: 0 2px;
+  font-weight: 600;
+}

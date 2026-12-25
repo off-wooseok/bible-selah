@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="116" fill="#6B4F2C"/>
+  <rect x="28" y="28" width="456" height="456" rx="92" fill="none" stroke="#FAF6EE" stroke-opacity="0.18" stroke-width="6"/>
+  <!-- Open Bible Left Page -->
+  <path d="M116 144h108c22 0 32 14 32 32v198c-14-14-34-20-58-20H116V144z" fill="#FAF6EE"/>
+  <!-- Open Bible Right Page -->
+  <path d="M396 144H288c-22 0-32 14-32 32v198c14-14 34-20 58-20h82V144z" fill="#F2E9D8"/>
+  <!-- Subtle Spine -->
+  <rect x="253" y="170" width="6" height="202" rx="3" fill="#6B4F2C" fill-opacity="0.28"/>
+  <!-- Bookmark Ribbon -->
+  <path d="M312 144h32v108l-16-14-16 14V144z" fill="#B8762E"/>
+</svg>
