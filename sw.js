@@ -6,15 +6,16 @@
    - Never caches GitHub API sync calls (api.github.com)
    ========================================================================== */
 
-const SHELL_CACHE = 'bible-selah-shell-v20261225-13';
+const SHELL_CACHE = 'bible-selah-shell-v20261225-14';
 const DATA_CACHE = 'bible-selah-data-v1';
 const CDN_CACHE = 'bible-selah-cdn-v1';
 
 const CORE_SHELL_URLS = [
   './',
   './index.html',
-  './styles.css?v=20261225-13',
-  './app.js?v=20261225-13',
+  './styles.css?v=20261225-14',
+  './firebase-config.js?v=20261225-14',
+  './app.js?v=20261225-14',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -58,8 +59,18 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // Never intercept GitHub API (cloud sync must always talk live)
-  if (url.hostname === 'api.github.com') return;
+  // Never intercept GitHub / Firebase Auth / Firestore API calls (must always talk live)
+  if (
+    url.hostname === 'api.github.com' ||
+    url.hostname === 'firestore.googleapis.com' ||
+    url.hostname === 'identitytoolkit.googleapis.com' ||
+    url.hostname === 'securetoken.googleapis.com' ||
+    url.hostname === 'apis.google.com' ||
+    url.hostname === 'accounts.google.com' ||
+    url.hostname.endsWith('.firebaseapp.com')
+  ) {
+    return;
+  }
 
   // Same-origin requests
   if (url.origin === self.location.origin) {

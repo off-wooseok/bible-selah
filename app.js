@@ -8,6 +8,7 @@
 const CONTACT_EMAIL = "off.wooseok@gmail.com"; // ← 문의 수신 이메일 주소 (여기서 쉽게 변경 가능)
 const STORAGE_KEY = 'bible_selah_v1';
 const SYNC_CFG_KEY = 'bible_selah_sync_cfg_v1';
+const FIREBASE_OVERRIDE_KEY = 'bible_selah_firebase_cfg_v1';
 const SYNC_GIST_FILENAME = 'bible-selah-sync.json';
 const IDB_NAME = 'bible_selah_byot_v1';
 const IDB_STORE = 'translations';
@@ -288,8 +289,9 @@ async function bootstrapData() {
     hideStatusBanner();
     switchTab(state.activeTab || 'read', { isInit: true });
 
-    // Check pairing hash (#selah-sync=...) and auto-pull from GitHub Gist if connected
+    // Check pairing hash (#selah-sync=...) and auto-pull from Firebase / GitHub Gist if connected
     const pairedNow = consumeSyncPairingHash();
+    initFirebaseAuthIfConfigured();
     renderSyncUi();
     if (getSyncConfig()) {
       syncWithCloud({ silent: !pairedNow });
@@ -2823,36 +2825,374 @@ function formatSyncTime(ts) {
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} 동기화`;
 }
 
+// =========================================================================
+// FIREBASE GOOGLE LOGIN & FIRESTORE CLOUD SYNC (Multi-User Ready)
+// =========================================================================
+const FIREBASE_SDK_VER = '10.14.1';
+const FIRESTORE_RULES_SNIPPET = `rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}`;
+
+let fbSdkPromise = null;
+let fbState = {
+  app: null,
+  auth: null,
+  db: null,
+  fns: null,
+  user: null,
+  inFlight: false,
+  lastSyncedAt: 0,
+  lastError: ''
+};
+
+function getLocalFirebaseOverride() {
+  try {
+    const raw = localStorage.getItem(FIREBASE_OVERRIDE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed && parsed.apiKey && parsed.projectId) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function getFirebaseConfig() {
+  const fileCfg = window.BIBLE_SELAH_FIREBASE_CONFIG;
+  if (fileCfg && String(fileCfg.apiKey || '').trim() && String(fileCfg.projectId || '').trim()) {
+    return fileCfg;
+  }
+  return getLocalFirebaseOverride();
+}
+
+function parseFirebaseConfigSnippet(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return null;
+  // 1. Try direct JSON first
+  try {
+    const j = JSON.parse(txt);
+    if (j && j.apiKey && j.projectId) return j;
+  } catch (e) {}
+
+  // 2. Safely extract keys from Firebase Console JS snippet (no eval)
+  const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'];
+  const out = {};
+  for (const k of keys) {
+    const m = txt.match(new RegExp(`["']?${k}["']?\\s*:\\s*["']([^"']+)["']`));
+    if (m && m[1]) out[k] = m[1].trim();
+  }
+  return (out.apiKey && out.projectId) ? out : null;
+}
+
+async function ensureFirebaseSdk() {
+  const cfg = getFirebaseConfig();
+  if (!cfg) return null;
+  if (fbState.auth && fbState.db) return fbState;
+  if (fbSdkPromise) return fbSdkPromise;
+
+  fbSdkPromise = (async () => {
+    const base = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VER}`;
+    const [appMod, authMod, fsMod] = await Promise.all([
+      import(`${base}/firebase-app.js`),
+      import(`${base}/firebase-auth.js`),
+      import(`${base}/firebase-firestore.js`)
+    ]);
+
+    const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(cfg);
+    const auth = authMod.getAuth(app);
+    const db = fsMod.getFirestore(app);
+    fbState.app = app;
+    fbState.auth = auth;
+    fbState.db = db;
+    fbState.fns = {
+      GoogleAuthProvider: authMod.GoogleAuthProvider,
+      signInWithPopup: authMod.signInWithPopup,
+      signInWithRedirect: authMod.signInWithRedirect,
+      getRedirectResult: authMod.getRedirectResult,
+      onAuthStateChanged: authMod.onAuthStateChanged,
+      signOut: authMod.signOut,
+      doc: fsMod.doc,
+      getDoc: fsMod.getDoc,
+      setDoc: fsMod.setDoc
+    };
+
+    // Handle redirect login completion (mobile browsers)
+    authMod.getRedirectResult(auth).catch((err) => {
+      if (err && err.code) {
+        fbState.lastError = mapFirebaseAuthError(err.code);
+        renderSyncUi();
+      }
+    });
+
+    authMod.onAuthStateChanged(auth, async (user) => {
+      const prevUid = fbState.user ? fbState.user.uid : null;
+      fbState.user = user || null;
+      fbState.lastError = '';
+      renderSyncUi();
+      if (user && user.uid !== prevUid) {
+        await syncWithFirestore({ silent: true });
+      }
+    });
+
+    return fbState;
+  })().catch((err) => {
+    fbSdkPromise = null;
+    fbState.lastError = 'Firebase 초기화 실패 (설정값 확인 필요)';
+    renderSyncUi();
+    throw err;
+  });
+
+  return fbSdkPromise;
+}
+
+function initFirebaseAuthIfConfigured() {
+  if (getFirebaseConfig()) {
+    ensureFirebaseSdk().catch(() => {});
+  }
+}
+
+function mapFirebaseAuthError(code) {
+  if (code === 'auth/unauthorized-domain') return 'Firebase 승인된 도메인에 현재 주소를 추가해 주세요.';
+  if (code === 'auth/operation-not-allowed') return 'Firebase 콘솔에서 Google 로그인을 활성화해 주세요.';
+  if (code === 'auth/invalid-api-key') return 'Firebase API 키가 올바르지 않습니다.';
+  if (code === 'auth/network-request-failed') return '네트워크 연결을 확인해 주세요.';
+  return `로그인 오류 (${code || 'unknown'})`;
+}
+
+async function signInWithGoogle() {
+  const cfg = getFirebaseConfig();
+  if (!cfg) {
+    showToast('먼저 Firebase 프로젝트 설정(firebase-config.js)을 연결해 주세요.');
+    return;
+  }
+  fbState.inFlight = true;
+  fbState.lastError = '';
+  renderSyncUi();
+  try {
+    const fb = await ensureFirebaseSdk();
+    const provider = new fb.fns.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      const cred = await fb.fns.signInWithPopup(fb.auth, provider);
+      fbState.inFlight = false;
+      if (cred && cred.user) {
+        showToast(`${cred.user.displayName || 'Google'} 계정으로 로그인되었습니다!`);
+      }
+    } catch (popupErr) {
+      if (popupErr && popupErr.code === 'auth/popup-closed-by-user') {
+        fbState.inFlight = false;
+        renderSyncUi();
+        return;
+      }
+      if (popupErr && (popupErr.code === 'auth/popup-blocked' || popupErr.code === 'auth/cancelled-popup-request')) {
+        await fb.fns.signInWithRedirect(fb.auth, provider);
+        return;
+      }
+      throw popupErr;
+    }
+  } catch (err) {
+    fbState.inFlight = false;
+    fbState.lastError = mapFirebaseAuthError(err && err.code);
+    renderSyncUi();
+    showToast(fbState.lastError);
+  }
+}
+
+async function signOutGoogle() {
+  if (!fbState.auth || !fbState.fns) return;
+  try {
+    await fbState.fns.signOut(fbState.auth);
+    fbState.user = null;
+    fbState.lastSyncedAt = 0;
+    fbState.lastError = '';
+    renderSyncUi();
+    showToast('Google 로그아웃 완료 (기기 기록은 유지됩니다)');
+  } catch (err) {
+    showToast('로그아웃 중 오류가 발생했습니다.');
+  }
+}
+
+async function syncWithFirestore(opts = {}) {
+  if (!fbState.user || !fbState.db || !fbState.fns || fbState.inFlight) return;
+  fbState.inFlight = true;
+  fbState.lastError = '';
+  renderSyncUi();
+
+  try {
+    const uid = fbState.user.uid;
+    const syncRef = fbState.fns.doc(fbState.db, 'users', uid, 'sync', 'main');
+    const snap = await fbState.fns.getDoc(syncRef);
+    const remoteDoc = snap.exists() ? snap.data() : null;
+    const remoteData = (remoteDoc && remoteDoc.data && typeof remoteDoc.data === 'object') ? remoteDoc.data : null;
+
+    const localTs = Number(state.updatedAt) || 0;
+    const remoteTs = remoteData ? (Number(remoteData.updatedAt) || 0) : 0;
+
+    if (remoteData && !opts.forcePush) {
+      const merged = mergeSyncedState(state, remoteData);
+      const changedLocally = remoteTs > localTs || JSON.stringify(getSyncablePayload()) !== JSON.stringify({ ...merged, localTranslationsMeta: undefined, activeKoTranslationId: undefined, activeEnTranslationId: undefined });
+      if (changedLocally) {
+        state = merged;
+        saveState({ skipTimestamp: true, skipSync: true });
+        if (!isCustomActive()) {
+          await ensureBookLoaded(state.activeBookId);
+        }
+        applyThemeAndTypography();
+        switchTab(state.activeTab || 'read', { isInit: true });
+      }
+    }
+
+    const needPush = opts.forcePush || !remoteData || (Number(state.updatedAt) || 0) > remoteTs;
+    if (needPush) {
+      const stats = getTongdokStats();
+      await fbState.fns.setDoc(syncRef, {
+        app: 'bible-selah',
+        version: 1,
+        syncedAt: new Date().toISOString(),
+        data: getSyncablePayload()
+      }, { merge: true });
+
+      const profileRef = fbState.fns.doc(fbState.db, 'users', uid);
+      await fbState.fns.setDoc(profileRef, {
+        displayName: fbState.user.displayName || '',
+        email: fbState.user.email || '',
+        photoURL: fbState.user.photoURL || '',
+        currentRound: getCurrentRound(),
+        readChaptersCount: stats.readCh,
+        updatedAt: Date.now()
+      }, { merge: true });
+    }
+
+    fbState.lastSyncedAt = Date.now();
+    fbState.inFlight = false;
+    renderSyncUi();
+    if (!opts.silent) showToast('Google 계정 클라우드 동기화 완료 ✓');
+  } catch (err) {
+    fbState.inFlight = false;
+    const code = err && err.code ? err.code : '';
+    fbState.lastError = code === 'permission-denied'
+      ? 'Firestore 보안 규칙(firestore.rules)을 확인해 주세요.'
+      : (err && err.message ? err.message.slice(0, 80) : '동기화 오류');
+    renderSyncUi();
+    if (!opts.silent) showToast(fbState.lastError);
+  }
+}
+
 function renderSyncUi() {
   const cfg = getSyncConfig();
+  const fbCfg = getFirebaseConfig();
+  const fbUser = fbState.user;
+  const anySyncing = syncInFlight || fbState.inFlight;
   const headerBtn = document.getElementById('btn-sync-header');
-  const badge = document.getElementById('sync-status-badge');
-  const setupPanel = document.getElementById('sync-setup-panel');
-  const connPanel = document.getElementById('sync-connected-panel');
 
+  // 1. Header Account / Sync Button
   if (headerBtn) {
-    if (syncInFlight) {
+    if (anySyncing) {
       headerBtn.innerHTML = `<i data-lucide="refresh-cw" class="h-4 w-4 animate-spin"></i>`;
       headerBtn.style.color = 'var(--accent)';
       headerBtn.style.borderColor = 'var(--accent)';
-      headerBtn.title = '동기화 중...';
+      headerBtn.title = '클라우드 동기화 중...';
+    } else if (fbUser && !fbState.lastError) {
+      if (fbUser.photoURL) {
+        headerBtn.innerHTML = `<img src="${escapeHtml(fbUser.photoURL)}" alt="" class="h-7 w-7 rounded-full object-cover" referrerpolicy="no-referrer" />`;
+      } else {
+        const ch = (fbUser.displayName || fbUser.email || 'G').trim().charAt(0).toUpperCase();
+        headerBtn.innerHTML = `<span class="text-xs font-bold" style="color: var(--done-text);">${escapeHtml(ch)}</span>`;
+      }
+      headerBtn.style.borderColor = 'var(--done-text)';
+      headerBtn.title = `${fbUser.displayName || fbUser.email} (Google 동기화 중)`;
+    } else if (fbUser && fbState.lastError) {
+      headerBtn.innerHTML = `<i data-lucide="cloud-alert" class="h-4 w-4"></i>`;
+      headerBtn.style.color = 'var(--warn-text)';
+      headerBtn.style.borderColor = 'var(--warn-text)';
+      headerBtn.title = `Google 동기화 오류: ${fbState.lastError}`;
     } else if (cfg && !syncLastError) {
       headerBtn.innerHTML = `<i data-lucide="cloud-check" class="h-4 w-4"></i>`;
       headerBtn.style.color = 'var(--done-text)';
       headerBtn.style.borderColor = 'var(--border)';
-      headerBtn.title = `동기화 연결됨 (${cfg.username || 'GitHub'}) · 클릭해 지금 동기화`;
+      headerBtn.title = `GitHub Gist 동기화 중 (${cfg.username || 'GitHub'})`;
     } else if (cfg && syncLastError) {
       headerBtn.innerHTML = `<i data-lucide="cloud-alert" class="h-4 w-4"></i>`;
       headerBtn.style.color = 'var(--warn-text)';
       headerBtn.style.borderColor = 'var(--warn-text)';
       headerBtn.title = `동기화 오류: ${syncLastError}`;
     } else {
-      headerBtn.innerHTML = `<i data-lucide="cloud" class="h-4 w-4"></i>`;
+      headerBtn.innerHTML = `<i data-lucide="user-round" class="h-4 w-4"></i>`;
       headerBtn.style.color = 'var(--text-soft)';
       headerBtn.style.borderColor = 'var(--border)';
-      headerBtn.title = 'PC ↔ 핸드폰 동기화 설정';
+      headerBtn.title = 'Google 로그인 · 클라우드 동기화';
     }
   }
+
+  // 2. Google Login Panel in Settings
+  const gBadge = document.getElementById('google-auth-badge');
+  const gOut = document.getElementById('google-signed-out-panel');
+  const gIn = document.getElementById('google-signed-in-panel');
+  const gNotice = document.getElementById('google-setup-notice');
+  const gClearLocal = document.getElementById('btn-clear-local-firebase');
+  const gSignInBtn = document.getElementById('btn-google-signin');
+
+  if (gBadge && gOut && gIn) {
+    if (fbUser) {
+      gOut.classList.add('hidden');
+      gIn.classList.remove('hidden');
+      gBadge.textContent = fbState.inFlight ? '동기화 중' : (fbState.lastError ? '오류' : '로그인됨');
+      gBadge.style.backgroundColor = fbState.lastError ? 'var(--warn-bg)' : 'var(--done-bg)';
+      gBadge.style.color = fbState.lastError ? 'var(--warn-text)' : 'var(--done-text)';
+
+      const avatarImg = document.getElementById('google-user-avatar');
+      const avatarFallback = document.getElementById('google-user-fallback');
+      if (avatarImg && avatarFallback) {
+        if (fbUser.photoURL) {
+          avatarImg.src = fbUser.photoURL;
+          avatarImg.classList.remove('hidden');
+          avatarFallback.classList.add('hidden');
+        } else {
+          avatarImg.classList.add('hidden');
+          avatarFallback.classList.remove('hidden');
+          avatarFallback.textContent = (fbUser.displayName || fbUser.email || 'G').trim().charAt(0).toUpperCase();
+        }
+      }
+      const nameEl = document.getElementById('google-user-name');
+      const emailEl = document.getElementById('google-user-email');
+      const timeEl = document.getElementById('google-sync-time');
+      if (nameEl) nameEl.textContent = fbUser.displayName || 'Google 사용자';
+      if (emailEl) emailEl.textContent = fbUser.email || '';
+      if (timeEl) {
+        timeEl.textContent = fbState.lastError ? `오류: ${fbState.lastError}` : formatSyncTime(fbState.lastSyncedAt);
+        timeEl.style.color = fbState.lastError ? 'var(--warn-text)' : 'var(--done-text)';
+      }
+    } else {
+      gOut.classList.remove('hidden');
+      gIn.classList.add('hidden');
+      if (fbCfg) {
+        gBadge.textContent = fbState.lastError ? '오류' : '로그인 가능';
+        gBadge.style.backgroundColor = fbState.lastError ? 'var(--warn-bg)' : 'var(--accent-soft)';
+        gBadge.style.color = fbState.lastError ? 'var(--warn-text)' : 'var(--accent)';
+        if (gNotice) gNotice.classList.add('hidden');
+        if (gSignInBtn) gSignInBtn.style.opacity = '1';
+      } else {
+        gBadge.textContent = '설정 필요';
+        gBadge.style.backgroundColor = 'var(--bg-subtle)';
+        gBadge.style.color = 'var(--text-soft)';
+        if (gNotice) gNotice.classList.remove('hidden');
+        if (gSignInBtn) gSignInBtn.style.opacity = '0.72';
+      }
+      if (gClearLocal) {
+        gClearLocal.classList.toggle('hidden', !getLocalFirebaseOverride());
+      }
+    }
+  }
+
+  // 3. GitHub Gist Panel in Settings (Secondary)
+  const badge = document.getElementById('sync-status-badge');
+  const setupPanel = document.getElementById('sync-setup-panel');
+  const connPanel = document.getElementById('sync-connected-panel');
 
   if (badge && setupPanel && connPanel) {
     if (cfg) {
@@ -2870,7 +3210,7 @@ function renderSyncUi() {
       connPanel.classList.add('hidden');
       document.getElementById('sync-qr-box')?.classList.add('hidden');
       badge.textContent = '미연결';
-      badge.style.backgroundColor = 'var(--bg-subtle)';
+      badge.style.backgroundColor = 'var(--bg-elevated)';
       badge.style.color = 'var(--text-soft)';
     }
   }
@@ -3016,10 +3356,13 @@ async function syncWithCloud(opts = {}) {
 }
 
 function scheduleCloudPush() {
-  if (!getSyncConfig()) return;
+  const hasGoogle = !!fbState.user;
+  const hasGist = !!getSyncConfig();
+  if (!hasGoogle && !hasGist) return;
   clearTimeout(syncPushTimer);
   syncPushTimer = setTimeout(() => {
-    syncWithCloud({ silent: true, forcePush: false });
+    if (fbState.user) syncWithFirestore({ silent: true, forcePush: false });
+    if (getSyncConfig()) syncWithCloud({ silent: true, forcePush: false });
   }, 2000);
 }
 
@@ -3097,9 +3440,11 @@ async function togglePairingQr() {
 // Auto-pull when returning to tab / unlocking phone (> 15s since last sync)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
+  if (fbState.user && Date.now() - (fbState.lastSyncedAt || 0) > 15000) {
+    syncWithFirestore({ silent: true });
+  }
   const cfg = getSyncConfig();
-  if (!cfg) return;
-  if (Date.now() - (cfg.lastSyncedAt || 0) > 15000) {
+  if (cfg && Date.now() - (cfg.lastSyncedAt || 0) > 15000) {
     syncWithCloud({ silent: true });
   }
 });
@@ -3405,15 +3750,47 @@ document.getElementById('btn-pwa-install').addEventListener('click', async () =>
   updateOfflineStatusUi();
 });
 document.getElementById('btn-sync-header').addEventListener('click', () => {
-  if (getSyncConfig()) {
-    syncWithCloud({ silent: false });
-  } else {
-    renderLocalTranslationsUI();
-    renderSyncUi();
-    const m = document.getElementById('settings-modal');
-    m.classList.remove('hidden'); m.classList.add('flex');
-    document.getElementById('settings-sync-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  renderLocalTranslationsUI();
+  renderSyncUi();
+  updateOfflineStatusUi();
+  const m = document.getElementById('settings-modal');
+  m.classList.remove('hidden'); m.classList.add('flex');
+  document.getElementById('settings-sync-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+document.getElementById('btn-google-signin').addEventListener('click', signInWithGoogle);
+document.getElementById('btn-google-sync-now').addEventListener('click', () => syncWithFirestore({ silent: false }));
+document.getElementById('btn-google-signout').addEventListener('click', signOutGoogle);
+document.getElementById('btn-copy-firestore-rules').addEventListener('click', () => {
+  copyTextFallback(FIRESTORE_RULES_SNIPPET).then(() => showToast('Firestore 보안 규칙을 복사했습니다!'));
+});
+document.getElementById('firebase-local-config-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = document.getElementById('firebase-local-config-input');
+  const parsed = parseFirebaseConfigSnippet(input ? input.value : '');
+  if (!parsed) {
+    showToast('apiKey와 projectId가 포함된 firebaseConfig를 붙여넣어 주세요.');
+    return;
   }
+  try {
+    localStorage.setItem(FIREBASE_OVERRIDE_KEY, JSON.stringify(parsed));
+    if (input) input.value = '';
+    fbSdkPromise = null;
+    initFirebaseAuthIfConfigured();
+    renderSyncUi();
+    showToast('Firebase 설정을 적용했습니다! 이제 Google 로그인을 눌러보세요.');
+  } catch (err) {
+    showToast('설정을 저장할 수 없습니다.');
+  }
+});
+document.getElementById('btn-clear-local-firebase').addEventListener('click', () => {
+  try { localStorage.removeItem(FIREBASE_OVERRIDE_KEY); } catch (e) {}
+  fbSdkPromise = null;
+  fbState.user = null;
+  fbState.app = null;
+  fbState.auth = null;
+  fbState.db = null;
+  renderSyncUi();
+  showToast('임시 Firebase 설정을 지웠습니다.');
 });
 document.getElementById('sync-connect-form').addEventListener('submit', async (e) => {
   e.preventDefault();

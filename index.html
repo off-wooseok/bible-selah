@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261225-13" />
+  <link rel="stylesheet" href="./styles.css?v=20261225-14" />
 </head>
 <body class="min-h-screen antialiased">
 
@@ -42,11 +42,11 @@
           style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text);">
           <i data-lucide="search" class="h-4 w-4"></i>
         </button>
-        <!-- Cloud Sync Status Button -->
-        <button id="btn-sync-header" type="button" title="PC ↔ 핸드폰 동기화"
-          class="flex h-9 w-9 items-center justify-center rounded-xl border transition-colors"
+        <!-- Google Account & Cloud Sync Button -->
+        <button id="btn-sync-header" type="button" title="Google 로그인 · 클라우드 동기화" aria-label="계정 및 동기화"
+          class="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border transition-colors"
           style="border-color: var(--border); background-color: var(--bg-elevated); color: var(--text-soft);">
-          <i data-lucide="cloud" class="h-4 w-4"></i>
+          <i data-lucide="user-round" class="h-4 w-4"></i>
         </button>
         <!-- 66-Book Catalog Button -->
         <button id="btn-open-books" type="button" title="성경 66권 목차"
@@ -717,70 +717,135 @@
           </div>
         </div>
 
-        <!-- Cross-Device Cloud Sync (PC ↔ Phone via GitHub Private Gist) -->
+        <!-- Cross-Device Cloud Sync (Google Login via Firebase + Optional GitHub Gist) -->
         <div id="settings-sync-section" class="space-y-3 border-t pt-4" style="border-color: var(--border);">
           <div class="flex items-center justify-between gap-2">
             <div>
-              <p class="text-xs font-semibold" style="color: var(--text-muted);">PC ↔ 핸드폰 자동 동기화</p>
-              <p class="mt-0.5 text-[10.5px]" style="color: var(--text-soft);">GitHub 비공개 Gist에 통독·몇독·단어장·메모를 자동 연동합니다.</p>
+              <p class="text-xs font-semibold" style="color: var(--text-muted);">Google 로그인 · 클라우드 동기화</p>
+              <p class="mt-0.5 text-[10.5px]" style="color: var(--text-soft);">구글 계정으로 로그인해 PC·핸드폰 어디서나 통독·묵상·단어장을 이어보세요.</p>
             </div>
-            <span id="sync-status-badge" class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+            <span id="google-auth-badge" class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
               style="background-color: var(--bg-subtle); color: var(--text-soft);">미연결</span>
           </div>
 
-          <!-- Disconnected Setup Panel -->
-          <div id="sync-setup-panel" class="space-y-2 rounded-xl border p-3 text-xs" style="border-color: var(--border); background-color: var(--bg-subtle);">
-            <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <span class="text-[11px] font-semibold">1. GitHub 토큰 발급 (<code class="font-mono">gist</code> 권한만)</span>
-              <a href="https://github.com/settings/tokens/new?scopes=gist&description=Bible%20Selah%20Sync" target="_blank" rel="noopener noreferrer"
-                class="btn-subtle inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold" style="color: var(--accent);">
-                <span>토큰 발급 열기</span>
-                <i data-lucide="external-link" class="h-3 w-3"></i>
-              </a>
+          <!-- Google Signed-Out Panel -->
+          <div id="google-signed-out-panel" class="space-y-2.5 rounded-xl border p-3 text-xs" style="border-color: var(--border); background-color: var(--bg-subtle);">
+            <button id="btn-google-signin" type="button"
+              class="flex w-full items-center justify-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs font-bold shadow-sm transition-colors"
+              style="border-color: var(--border-strong); background-color: var(--bg-elevated); color: var(--text);">
+              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.96H1.28v3.1A12 12 0 0 0 12 24z"/>
+                <path fill="#FBBC05" d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1z"/>
+                <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.85 3.6-4.97 6.72-4.97z"/>
+              </svg>
+              <span>Google로 계속하기</span>
+            </button>
+
+            <!-- Shown only when firebase-config.js is not configured yet -->
+            <div id="google-setup-notice" class="hidden space-y-2 rounded-xl border p-2.5 text-[11px]" style="border-color: var(--border); background-color: var(--bg-elevated);">
+              <p class="font-semibold" style="color: var(--accent);">Firebase 프로젝트 연결이 필요합니다 (1회 · 약 2분)</p>
+              <ol class="list-decimal space-y-1 pl-4 leading-relaxed" style="color: var(--text-muted);">
+                <li><a href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer" class="underline" style="color: var(--accent);">Firebase Console</a>에서 무료 프로젝트 생성 → <strong>Authentication</strong>에서 <strong>Google</strong> 로그인 사용 설정 (승인된 도메인에 <code class="font-mono">off-wooseok.github.io</code> 추가)</li>
+                <li><strong>Firestore Database</strong> 생성 → 보안 규칙에 <button id="btn-copy-firestore-rules" type="button" class="font-semibold underline" style="color: var(--accent);">보안 규칙 복사</button> 후 게시</li>
+                <li>프로젝트 설정 → 웹 앱 추가 → <code class="font-mono">firebaseConfig</code>를 저장소 <code class="font-mono">firebase-config.js</code>에 넣으면 모든 사용자에게 즉시 활성화됩니다.</li>
+              </ol>
+              <details class="pt-1">
+                <summary class="cursor-pointer text-[10.5px] font-semibold" style="color: var(--text-soft);">이 브라우저에서 먼저 테스트하기 (임시 firebaseConfig 붙여넣기)</summary>
+                <form id="firebase-local-config-form" class="mt-2 space-y-1.5">
+                  <textarea id="firebase-local-config-input" rows="3" placeholder='const firebaseConfig = { apiKey: "...", authDomain: "...", projectId: "...", ... };'
+                    class="w-full rounded-lg border p-2 font-mono text-[10px] outline-none"
+                    style="background-color: var(--bg); border-color: var(--border); color: var(--text);"></textarea>
+                  <div class="flex justify-end gap-1.5">
+                    <button id="btn-clear-local-firebase" type="button" class="btn-subtle hidden rounded-lg px-2.5 py-1 text-[10.5px] font-semibold">임시 설정 지우기</button>
+                    <button type="submit" class="btn-primary rounded-lg px-3 py-1 text-[10.5px] font-semibold">적용</button>
+                  </div>
+                </form>
+              </details>
             </div>
-            <p class="text-[10.5px] leading-relaxed" style="color: var(--text-muted);">
-              위 버튼 → 맨 아래 <strong>Generate token</strong> 클릭 → 나온 <code class="font-mono">ghp_...</code> 토큰을 아래에 붙여넣으면 끝입니다. (저장소 접근 권한 없음 · 비공개 Gist 전용)
-            </p>
-            <form id="sync-connect-form" class="flex gap-1.5 pt-0.5">
-              <input id="sync-token-input" type="password" required autocomplete="off" placeholder="ghp_... 토큰 붙여넣기"
-                class="min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs outline-none"
-                style="background-color: var(--bg); border-color: var(--border); color: var(--text);" />
-              <button id="btn-sync-connect" type="submit" class="btn-primary shrink-0 rounded-xl px-3 py-2 text-xs font-semibold">연결</button>
-            </form>
           </div>
 
-          <!-- Connected Control Panel -->
-          <div id="sync-connected-panel" class="hidden space-y-2.5 rounded-xl border p-3 text-xs" style="border-color: var(--done-text); background-color: var(--bg-subtle);">
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="truncate text-xs font-bold" id="sync-account-label">GitHub 연결됨</div>
-                <div class="text-[10.5px]" style="color: var(--text-muted);" id="sync-last-time">자동 동기화 활성화</div>
+          <!-- Google Signed-In Panel -->
+          <div id="google-signed-in-panel" class="hidden space-y-2.5 rounded-xl border p-3 text-xs" style="border-color: var(--done-text); background-color: var(--bg-subtle);">
+            <div class="flex items-center gap-2.5">
+              <img id="google-user-avatar" src="" alt="" class="hidden h-9 w-9 shrink-0 rounded-full border object-cover" style="border-color: var(--border);" />
+              <div id="google-user-fallback" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold" style="background-color: var(--accent-soft); color: var(--accent);">G</div>
+              <div class="min-w-0 flex-1">
+                <div id="google-user-name" class="truncate text-xs font-bold">Google 사용자</div>
+                <div id="google-user-email" class="truncate text-[10.5px]" style="color: var(--text-muted);"></div>
+                <div id="google-sync-time" class="text-[10.5px]" style="color: var(--done-text);">자동 동기화 활성화</div>
               </div>
-              <button id="btn-sync-now" type="button" class="btn-primary flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold">
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-google-sync-now" type="button" class="btn-primary flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold">
                 <i data-lucide="refresh-cw" class="h-3 w-3"></i>
                 <span>지금 동기화</span>
               </button>
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button id="btn-sync-show-qr" type="button" class="btn-subtle flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold">
-                <i data-lucide="smartphone" class="h-3.5 w-3.5"></i>
-                <span>핸드폰 연결 QR</span>
+              <button id="btn-google-signout" type="button" class="btn-subtle rounded-lg px-3 py-1.5 text-[11px] font-semibold">
+                로그아웃
               </button>
-              <button id="btn-sync-copy-link" type="button" class="btn-subtle flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold">
-                <i data-lucide="link" class="h-3.5 w-3.5"></i>
-                <span>연결 링크 복사</span>
-              </button>
-              <button id="btn-sync-disconnect" type="button" class="ml-auto rounded-lg px-2 py-1 text-[10.5px] font-semibold" style="background-color: var(--warn-bg); color: var(--warn-text);">
-                연결 해제
-              </button>
-            </div>
-            <!-- Local Client-side QR Container -->
-            <div id="sync-qr-box" class="hidden space-y-2 rounded-xl border p-3 text-center" style="border-color: var(--border); background-color: var(--bg-elevated);">
-              <p class="text-[11px] font-semibold" style="color: var(--text);">핸드폰 카메라로 스캔하면 바로 자동 연결됩니다</p>
-              <div id="sync-qr-canvas" class="mx-auto inline-flex items-center justify-center rounded-xl bg-white p-2.5 shadow-sm"></div>
-              <p class="text-[10px]" style="color: var(--text-soft);">※ 이 QR/링크에는 개인 동기화 토큰이 포함되어 있으니 본인 기기에서만 열어주세요.</p>
             </div>
           </div>
+
+          <!-- Advanced Fallback: Personal GitHub Private Gist Sync (Collapsed by default) -->
+          <details class="rounded-xl border px-3 py-2 text-xs" style="border-color: var(--border); background-color: var(--bg-subtle);">
+            <summary class="flex cursor-pointer items-center justify-between gap-2 text-[11px] font-semibold" style="color: var(--text-muted);">
+              <span>고급: 개인 GitHub Gist 동기화</span>
+              <span id="sync-status-badge" class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                style="background-color: var(--bg-elevated); color: var(--text-soft);">미연결</span>
+            </summary>
+            <div class="mt-2.5 space-y-2.5">
+              <!-- Disconnected Setup Panel -->
+              <div id="sync-setup-panel" class="space-y-2 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <span class="text-[11px] font-semibold">GitHub 토큰 (<code class="font-mono">gist</code> 권한만)</span>
+                  <a href="https://github.com/settings/tokens/new?scopes=gist&description=Bible%20Selah%20Sync" target="_blank" rel="noopener noreferrer"
+                    class="btn-subtle inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold" style="color: var(--accent);">
+                    <span>토큰 발급 열기</span>
+                    <i data-lucide="external-link" class="h-3 w-3"></i>
+                  </a>
+                </div>
+                <form id="sync-connect-form" class="flex gap-1.5">
+                  <input id="sync-token-input" type="password" required autocomplete="off" placeholder="ghp_... 토큰 붙여넣기"
+                    class="min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs outline-none"
+                    style="background-color: var(--bg); border-color: var(--border); color: var(--text);" />
+                  <button id="btn-sync-connect" type="submit" class="btn-primary shrink-0 rounded-xl px-3 py-2 text-xs font-semibold">연결</button>
+                </form>
+              </div>
+
+              <!-- Connected Control Panel -->
+              <div id="sync-connected-panel" class="hidden space-y-2 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="truncate text-xs font-bold" id="sync-account-label">GitHub 연결됨</div>
+                    <div class="text-[10.5px]" style="color: var(--text-muted);" id="sync-last-time">자동 동기화 활성화</div>
+                  </div>
+                  <button id="btn-sync-now" type="button" class="btn-primary flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold">
+                    <i data-lucide="refresh-cw" class="h-3 w-3"></i>
+                    <span>지금 동기화</span>
+                  </button>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button id="btn-sync-show-qr" type="button" class="btn-subtle flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold">
+                    <i data-lucide="smartphone" class="h-3.5 w-3.5"></i>
+                    <span>핸드폰 연결 QR</span>
+                  </button>
+                  <button id="btn-sync-copy-link" type="button" class="btn-subtle flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold">
+                    <i data-lucide="link" class="h-3.5 w-3.5"></i>
+                    <span>연결 링크 복사</span>
+                  </button>
+                  <button id="btn-sync-disconnect" type="button" class="ml-auto rounded-lg px-2 py-1 text-[10.5px] font-semibold" style="background-color: var(--warn-bg); color: var(--warn-text);">
+                    연결 해제
+                  </button>
+                </div>
+                <div id="sync-qr-box" class="hidden space-y-2 rounded-xl border p-3 text-center" style="border-color: var(--border); background-color: var(--bg-elevated);">
+                  <p class="text-[11px] font-semibold" style="color: var(--text);">핸드폰 카메라로 스캔하면 바로 자동 연결됩니다</p>
+                  <div id="sync-qr-canvas" class="mx-auto inline-flex items-center justify-center rounded-xl bg-white p-2.5 shadow-sm"></div>
+                  <p class="text-[10px]" style="color: var(--text-soft);">※ 이 QR/링크에는 개인 동기화 토큰이 포함되어 있으니 본인 기기에서만 열어주세요.</p>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
 
         <!-- Offline PWA & Full 66-Book Cache -->
@@ -1015,6 +1080,7 @@
   <!-- Toast Notification -->
   <div id="toast" class="pointer-events-none fixed bottom-20 left-1/2 z-[70] hidden -translate-x-1/2 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-lg" style="background-color: #2B241E;"></div>
 
-  <script src="./app.js?v=20261225-13" defer></script>
+  <script src="./firebase-config.js?v=20261225-14" defer></script>
+  <script src="./app.js?v=20261225-14" defer></script>
 </body>
 </html>
