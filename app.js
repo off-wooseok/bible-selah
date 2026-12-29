@@ -146,6 +146,7 @@ let GRAMMAR_MAP = {};
 
 let state = loadState();
 let openGrammarMap = {};
+let verseViewOverrides = {}; // { [verseId]: 'clean' | 'chunk' | 'grammar' }
 let focusedVerseId = null;
 let activeVocabId = null;
 let pendingPlainWord = null;
@@ -976,6 +977,7 @@ async function navigateToBookChapter(bookId, chNum = 1, opts = {}) {
   state.activeBookId = bookId;
   state.activeChapterNum = chNum;
   recordRecentChapter(bookId, chNum);
+  verseViewOverrides = {};
   focusedVerseId = opts.focusVerseId || null;
   if (opts.openMemo && opts.focusVerseId) {
     openGrammarMap[opts.focusVerseId] = true;
@@ -1106,6 +1108,82 @@ function switchTab(tab, opts = {}) {
   refreshIcons();
 }
 
+function renderVerseModeMiniSwitch(verseId, activeMode, hasGrammarData) {
+  const dot = hasGrammarData
+    ? `<span class="ml-0.5 inline-block h-1 w-1 rounded-full" style="background-color: var(--accent);"></span>`
+    : '';
+  return `
+    <div class="verse-mode-mini" role="group" aria-label="이 절 보기 모드">
+      <button type="button" data-action="set-verse-mode" data-verse-id="${escapeHtml(verseId)}" data-mode="clean" class="verse-mode-btn ${activeMode === 'clean' ? 'is-active' : ''}">읽기</button>
+      <button type="button" data-action="set-verse-mode" data-verse-id="${escapeHtml(verseId)}" data-mode="chunk" class="verse-mode-btn ${activeMode === 'chunk' ? 'is-active' : ''}">끊어</button>
+      <button type="button" data-action="set-verse-mode" data-verse-id="${escapeHtml(verseId)}" data-mode="grammar" class="verse-mode-btn ${activeMode === 'grammar' ? 'is-active' : ''}">문법${dot}</button>
+    </div>
+  `;
+}
+
+function renderVerseStudyBody(v, vMode, opts) {
+  const { enTxt, koTxt, isSide, showEn, showKo, enSize, koSize } = opts;
+  const hasChunks = Array.isArray(v.chunks) && v.chunks.length > 0;
+  const hasGrammarSegs = Array.isArray(v.grammarSegments) && v.grammarSegments.length > 0;
+  const hasGrammarNote = !!(v.grammarNote || (v.clauses && v.clauses.length));
+
+  if (vMode === 'chunk' && hasChunks) {
+    return `
+      <div class="mb-1 text-[10.5px] font-medium" style="color: var(--text-soft);">※ 아래 한글 풀이는 <strong>학습용 참고 직역</strong>입니다.</div>
+      <div class="chunk-list">
+        ${v.chunks.map(ch => `
+          <div class="chunk-card">
+            ${showEn ? `<p class="font-en leading-[1.6]" style="font-size: ${Math.max(14, enSize - 1)}px; color: var(--text);">${renderHighlightedEnglish(ch.en, v.vocabIds)}</p>` : ''}
+            ${showKo ? `<p class="chunk-ko"><span class="mr-1 font-semibold" style="color: var(--accent);">→</span>${escapeHtml(ch.ko)}</p>` : ''}
+          </div>
+        `).join('')}
+      </div>
+      ${showKo ? `<p class="font-ko-serif mt-2.5 rounded-xl px-2.5 py-2 text-[12px] leading-relaxed" style="background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-soft);">전체 번역: ${escapeHtml(koTxt)}</p>` : ''}
+    `;
+  }
+  if (vMode === 'chunk' && !hasChunks) {
+    const autoChunks = showEn ? autoChunkEnglish(enTxt) : [];
+    return `
+      ${showEn ? `
+        <div class="mb-1 flex items-center justify-between text-[10.5px] font-medium" style="color: var(--text-soft);">
+          <span>자동 끊어읽기 · 구문 단위</span>
+          <span>단어 탭으로 바로 뜻 보기</span>
+        </div>
+        <div class="chunk-list">
+          ${autoChunks.map((chunkEn, idx) => `
+            <div class="chunk-card flex items-baseline gap-2">
+              <span class="shrink-0 font-mono text-[10.5px] font-semibold" style="color: var(--accent); opacity: 0.75;">${idx + 1}</span>
+              <p class="font-en leading-[1.65]" style="font-size: ${Math.max(14, enSize - 1)}px; color: var(--text);">${renderHighlightedEnglish(chunkEn, v.vocabIds)}</p>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+      ${showKo ? `<p class="font-ko-serif ${showEn ? 'mt-2.5' : ''} rounded-xl px-3 py-2 leading-[1.7]" style="font-size: ${koSize}px; background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-muted);">${showEn ? '<span class="mr-1 text-[11px] font-semibold" style="color: var(--text-soft);">전체 번역</span>' : ''}${escapeHtml(koTxt)}</p>` : ''}
+    `;
+  }
+  if (vMode === 'grammar' && hasGrammarSegs) {
+    return `
+      <div class="space-y-2.5">
+        ${showEn ? `
+          <p class="font-en grammar-inline-wrap" style="font-size: ${enSize}px; color: var(--text);">
+            ${v.grammarSegments.map(seg => `
+              <span class="g-seg clause-${seg.tone || 'blue'}">${renderHighlightedEnglish(seg.en, v.vocabIds)}<span class="g-tag">[${escapeHtml(seg.tag)}]</span></span>
+            `).join(' ')}
+          </p>
+        ` : ''}
+        ${showKo ? `<p class="font-ko-serif rounded-xl px-3 py-2 leading-[1.68]" style="font-size: ${koSize}px; background-color: var(--bg-subtle); color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
+      </div>
+    `;
+  }
+  return `
+    <div class="${isSide ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 lg:gap-8' : 'space-y-2.5'}">
+      ${showEn ? `<p class="font-en leading-[1.72]" style="font-size: ${enSize}px; color: var(--text);">${renderHighlightedEnglish(enTxt, v.vocabIds)}</p>` : ''}
+      ${showKo ? `<p class="font-ko-serif leading-[1.72]" style="font-size: ${koSize}px; color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
+    </div>
+    ${vMode === 'grammar' && !hasGrammarNote ? `<p class="mt-2 text-[11px]" style="color: var(--text-soft);">이 절은 등록된 문법 분석이 없습니다 · 단어를 탭해 뜻을 보거나 메모를 남길 수 있어요.</p>` : ''}
+  `;
+}
+
 function renderReadingTab() {
   setActiveWordHighlight(null);
   const ctx = getActiveChapterContext();
@@ -1156,13 +1234,17 @@ function renderReadingTab() {
   if (currentMode === 'clean') {
     container.className = 'clean-page-sheet mode-clean space-y-0.5';
     container.innerHTML = ctx.verses.map(v => {
+      const vMode = verseViewOverrides[v.id] || 'clean';
+      const isOverridden = vMode !== 'clean';
       const isBookmarked = !!state.bookmarkedVerses[v.id];
       const isGrammarOpen = !!openGrammarMap[v.id];
-      const isFocused = focusedVerseId === v.id || isGrammarOpen;
+      const hasGrammarData = !!(v.grammarNote || (v.clauses && v.clauses.length) || (v.grammarSegments && v.grammarSegments.length));
+      const hasGrammarPanelContent = !!(v.grammarNote || (v.clauses && v.clauses.length));
+      const showGrammarPanel = (openGrammarMap[v.id] === true) || (openGrammarMap[v.id] !== false && vMode === 'grammar' && hasGrammarPanelContent);
+      const isFocused = focusedVerseId === v.id || showGrammarPanel || isOverridden;
       const noteVal = state.notes[v.id] || '';
       const enTxt = getVerseEnText(v);
       const koTxt = getVerseKoText(v);
-      const hasGrammar = !!(v.grammarNote || (v.clauses && v.clauses.length));
       const tagsHtml = (v.grammarTags || []).map(t =>
         `<span class="clause-${t.tone || 'blue'} rounded-full px-2 py-0.5 text-[10px] font-semibold">${escapeHtml(t.label)}</span>`
       ).join('');
@@ -1173,8 +1255,16 @@ function renderReadingTab() {
         </div>`
       ).join('');
 
-      return `
-        <div class="clean-verse-row ${isFocused ? 'is-focused' : ''}" data-verse-row="${escapeHtml(v.id)}">
+      const verseContentHtml = isOverridden
+        ? `
+          <div class="mb-2 flex items-center gap-1.5">
+            <span class="flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-[11px] font-bold tabular-nums"
+              style="background-color: var(--accent-soft); color: var(--accent);">${escapeHtml(String(v.num))}</span>
+            ${vMode === 'grammar' ? tagsHtml : ''}
+          </div>
+          ${renderVerseStudyBody(v, vMode, { enTxt, koTxt, isSide, showEn, showKo, enSize, koSize })}
+        `
+        : `
           <div class="${isSide ? 'grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-6 lg:gap-10' : 'space-y-1'}">
             ${showEn ? `
               <p class="font-en leading-[1.78]" style="font-size: ${enSize}px; color: var(--text);">
@@ -1189,19 +1279,25 @@ function renderReadingTab() {
               </p>
             ` : ''}
           </div>
+        `;
+
+      return `
+        <div class="clean-verse-row ${isFocused ? 'is-focused' : ''}" data-verse-row="${escapeHtml(v.id)}">
+          ${verseContentHtml}
           ${isFocused ? `
             <div class="clean-inline-actions">
+              ${renderVerseModeMiniSwitch(v.id, vMode, hasGrammarData)}
               <button type="button" data-action="speak-verse" data-verse-id="${escapeHtml(v.id)}"
                 class="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
                 style="background-color: ${ttsPlayingVerseId === v.id ? 'var(--accent)' : 'var(--accent-soft)'}; color: ${ttsPlayingVerseId === v.id ? 'var(--accent-text)' : 'var(--accent)'};">
                 <i data-lucide="volume-2" class="h-3 w-3"></i>
-                <span>${ttsPlayingVerseId === v.id ? '정지' : '발음 듣기'}</span>
+                <span>${ttsPlayingVerseId === v.id ? '정지' : '발음'}</span>
               </button>
               <button type="button" data-action="toggle-grammar" data-verse-id="${escapeHtml(v.id)}"
                 class="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
-                style="background-color: ${isGrammarOpen ? 'var(--accent)' : 'var(--bg-subtle)'}; color: ${isGrammarOpen ? 'var(--accent-text)' : 'var(--text)'};">
+                style="background-color: ${showGrammarPanel ? 'var(--accent)' : 'var(--bg-subtle)'}; color: ${showGrammarPanel ? 'var(--accent-text)' : 'var(--text)'};">
                 <i data-lucide="notebook-pen" class="h-3 w-3"></i>
-                <span>${hasGrammar ? (isGrammarOpen ? '문법 노트 접기' : '문법 노트 보기') : (isGrammarOpen ? '메모 접기' : '메모')}</span>
+                <span>${hasGrammarPanelContent ? (showGrammarPanel ? '문법 노트 접기' : '문법 노트') : (showGrammarPanel ? '메모 접기' : '메모')}</span>
               </button>
               <button type="button" data-action="bookmark" data-verse-id="${escapeHtml(v.id)}"
                 class="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
@@ -1209,10 +1305,9 @@ function renderReadingTab() {
                 <i data-lucide="bookmark" class="h-3 w-3"></i>
                 <span>${isBookmarked ? '북마크됨' : '북마크'}</span>
               </button>
-              <span class="ml-auto text-[10px]" style="color: var(--text-soft);">단어 탭 → 사전·저장</span>
             </div>
           ` : ''}
-          <div id="grammar-panel-${escapeHtml(v.id)}" class="${isGrammarOpen ? '' : 'hidden'} mt-2.5 space-y-2.5 rounded-2xl p-3.5" style="background-color: var(--bg-subtle);">
+          <div id="grammar-panel-${escapeHtml(v.id)}" class="${showGrammarPanel ? '' : 'hidden'} mt-2.5 space-y-2.5 rounded-2xl p-3.5" style="background-color: var(--bg-subtle);">
             ${tagsHtml ? `<div class="flex flex-wrap gap-1.5">${tagsHtml}</div>` : ''}
             ${clausesHtml ? `<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${clausesHtml}</div>` : ''}
             ${v.grammarNote ? `<div class="text-[13px] leading-relaxed" style="color: var(--text);"><span class="mr-1 font-bold" style="color: var(--accent);">해설</span>${escapeHtml(v.grammarNote)}</div>` : ''}
@@ -1233,13 +1328,13 @@ function renderReadingTab() {
   } else {
     container.className = 'space-y-3.5';
     container.innerHTML = ctx.verses.map(v => {
+      const vMode = verseViewOverrides[v.id] || currentMode;
       const isBookmarked = !!state.bookmarkedVerses[v.id];
       const isGrammarOpen = !!openGrammarMap[v.id];
       const noteVal = state.notes[v.id] || '';
       const enTxt = getVerseEnText(v);
       const koTxt = getVerseKoText(v);
-      const hasChunks = Array.isArray(v.chunks) && v.chunks.length > 0;
-      const hasGrammarSegs = Array.isArray(v.grammarSegments) && v.grammarSegments.length > 0;
+      const hasGrammarData = !!(v.grammarNote || (v.clauses && v.clauses.length) || (v.grammarSegments && v.grammarSegments.length));
       const tagsHtml = (v.grammarTags || []).map(t =>
         `<span class="clause-${t.tone || 'blue'} rounded-full px-2 py-0.5 text-[10px] font-semibold">${escapeHtml(t.label)}</span>`
       ).join('');
@@ -1250,73 +1345,19 @@ function renderReadingTab() {
         </div>`
       ).join('');
 
-      const bodyHtml = (() => {
-        if (currentMode === 'chunk' && hasChunks) {
-          return `
-            <div class="mb-1 text-[10.5px] font-medium" style="color: var(--text-soft);">※ 아래 한글 풀이는 <strong>학습용 참고 직역</strong>입니다.</div>
-            <div class="chunk-list">
-              ${v.chunks.map(ch => `
-                <div class="chunk-card">
-                  ${showEn ? `<p class="font-en leading-[1.6]" style="font-size: ${Math.max(14, enSize - 1)}px; color: var(--text);">${renderHighlightedEnglish(ch.en, v.vocabIds)}</p>` : ''}
-                  ${showKo ? `<p class="chunk-ko"><span class="mr-1 font-semibold" style="color: var(--accent);">→</span>${escapeHtml(ch.ko)}</p>` : ''}
-                </div>
-              `).join('')}
-            </div>
-            ${showKo ? `<p class="font-ko-serif mt-2.5 rounded-xl px-2.5 py-2 text-[12px] leading-relaxed" style="background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-soft);">전체 번역: ${escapeHtml(koTxt)}</p>` : ''}
-          `;
-        }
-        if (currentMode === 'chunk' && !hasChunks) {
-          const autoChunks = showEn ? autoChunkEnglish(enTxt) : [];
-          return `
-            ${showEn ? `
-              <div class="mb-1 flex items-center justify-between text-[10.5px] font-medium" style="color: var(--text-soft);">
-                <span>자동 끊어읽기 · 구문 단위</span>
-                <span>단어 탭으로 바로 뜻 보기</span>
-              </div>
-              <div class="chunk-list">
-                ${autoChunks.map((chunkEn, idx) => `
-                  <div class="chunk-card flex items-baseline gap-2">
-                    <span class="shrink-0 font-mono text-[10.5px] font-semibold" style="color: var(--accent); opacity: 0.75;">${idx + 1}</span>
-                    <p class="font-en leading-[1.65]" style="font-size: ${Math.max(14, enSize - 1)}px; color: var(--text);">${renderHighlightedEnglish(chunkEn, v.vocabIds)}</p>
-                  </div>
-                `).join('')}
-              </div>
-            ` : ''}
-            ${showKo ? `<p class="font-ko-serif ${showEn ? 'mt-2.5' : ''} rounded-xl px-3 py-2 leading-[1.7]" style="font-size: ${koSize}px; background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-muted);">${showEn ? '<span class="mr-1 text-[11px] font-semibold" style="color: var(--text-soft);">전체 번역</span>' : ''}${escapeHtml(koTxt)}</p>` : ''}
-          `;
-        }
-        if (currentMode === 'grammar' && hasGrammarSegs) {
-          return `
-            <div class="space-y-2.5">
-              ${showEn ? `
-                <p class="font-en grammar-inline-wrap" style="font-size: ${enSize}px; color: var(--text);">
-                  ${v.grammarSegments.map(seg => `
-                    <span class="g-seg clause-${seg.tone || 'blue'}">${renderHighlightedEnglish(seg.en, v.vocabIds)}<span class="g-tag">[${escapeHtml(seg.tag)}]</span></span>
-                  `).join(' ')}
-                </p>
-              ` : ''}
-              ${showKo ? `<p class="font-ko-serif rounded-xl px-3 py-2 leading-[1.68]" style="font-size: ${koSize}px; background-color: var(--bg-subtle); color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
-            </div>
-          `;
-        }
-        return `
-          <div class="${isSide ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 lg:gap-8' : 'space-y-2.5'}">
-            ${showEn ? `<p class="font-en leading-[1.72]" style="font-size: ${enSize}px; color: var(--text);">${renderHighlightedEnglish(enTxt, v.vocabIds)}</p>` : ''}
-            ${showKo ? `<p class="font-ko-serif leading-[1.72]" style="font-size: ${koSize}px; color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
-          </div>
-        `;
-      })();
-
-      const showGrammarPanel = isGrammarOpen || (currentMode === 'grammar' && !!(v.grammarNote || (v.clauses && v.clauses.length)));
+      const bodyHtml = renderVerseStudyBody(v, vMode, { enTxt, koTxt, isSide, showEn, showKo, enSize, koSize });
+      const hasGrammarPanelContent = !!(v.grammarNote || (v.clauses && v.clauses.length));
+      const showGrammarPanel = (openGrammarMap[v.id] === true) || (openGrammarMap[v.id] !== false && vMode === 'grammar' && hasGrammarPanelContent);
       return `
         <article class="surface-card rounded-2xl p-4 transition-all" data-verse-card="${escapeHtml(v.id)}">
-          <div class="mb-2.5 flex items-center justify-between gap-2">
+          <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="flex h-6 min-w-6 items-center justify-center rounded-lg px-1.5 text-xs font-bold tabular-nums"
                 style="background-color: var(--accent-soft); color: var(--accent);">${escapeHtml(String(v.num))}</span>
-              ${currentMode === 'grammar' ? tagsHtml : ''}
+              ${vMode === 'grammar' ? tagsHtml : ''}
             </div>
-            <div class="flex shrink-0 items-center gap-1">
+            <div class="flex shrink-0 items-center gap-1.5">
+              ${renderVerseModeMiniSwitch(v.id, vMode, hasGrammarData)}
               <button type="button" data-action="speak-verse" data-verse-id="${escapeHtml(v.id)}" title="이 절 영어 듣기"
                 class="flex h-8 w-8 items-center justify-center rounded-lg"
                 style="background-color: ${ttsPlayingVerseId === v.id ? 'var(--accent)' : 'var(--bg-subtle)'}; color: ${ttsPlayingVerseId === v.id ? 'var(--accent-text)' : 'var(--accent)'};">
@@ -3810,7 +3851,7 @@ document.getElementById('settings-modal').addEventListener('click', (e) => {
   if (e.target.id === 'settings-modal') { e.currentTarget.classList.add('hidden'); e.currentTarget.classList.remove('flex'); }
 });
 document.querySelectorAll('.theme-choice-btn').forEach(btn => btn.addEventListener('click', () => { state.theme = btn.dataset.themeChoice; saveState(); applyThemeAndTypography(); }));
-document.querySelectorAll('.study-mode-btn').forEach(btn => btn.addEventListener('click', () => { state.studyMode = btn.dataset.studyMode; saveState(); applyThemeAndTypography(); renderReadingTab(); }));
+document.querySelectorAll('.study-mode-btn').forEach(btn => btn.addEventListener('click', () => { state.studyMode = btn.dataset.studyMode; verseViewOverrides = {}; saveState(); applyThemeAndTypography(); renderReadingTab(); }));
 document.querySelectorAll('.layout-btn').forEach(btn => btn.addEventListener('click', () => { state.layout = btn.dataset.layout; saveState(); applyThemeAndTypography(); renderReadingTab(); }));
 document.querySelectorAll('.layout-modal-btn').forEach(btn => btn.addEventListener('click', () => { state.layout = btn.dataset.layoutModal; saveState(); applyThemeAndTypography(); renderReadingTab(); }));
 function setFontSize(val) { state.fontSize = Math.min(24, Math.max(14, Number(val))); saveState(); applyThemeAndTypography(); renderReadingTab(); }
@@ -3866,6 +3907,23 @@ document.getElementById('tab-read').addEventListener('click', (e) => {
   }
   const verseId = actionBtn.dataset.verseId;
   const action = actionBtn.dataset.action;
+  if (action === 'set-verse-mode') {
+    const targetMode = actionBtn.dataset.mode;
+    const globalMode = state.studyMode || 'clean';
+    if (targetMode === globalMode) {
+      delete verseViewOverrides[verseId];
+    } else {
+      verseViewOverrides[verseId] = targetMode;
+    }
+    if (targetMode === 'grammar') {
+      delete openGrammarMap[verseId];
+    }
+    if (globalMode === 'clean') {
+      focusedVerseId = verseId;
+    }
+    renderReadingTab();
+    return;
+  }
   if (action === 'speak-verse') {
     speakSingleVerse(verseId);
     return;
@@ -3875,7 +3933,9 @@ document.getElementById('tab-read').addEventListener('click', (e) => {
     else state.bookmarkedVerses[verseId] = true;
     saveState(); renderReadingTab();
   } else if (action === 'toggle-grammar') {
-    openGrammarMap[verseId] = !openGrammarMap[verseId];
+    const panel = document.getElementById(`grammar-panel-${verseId}`);
+    const currentlyOpen = panel ? !panel.classList.contains('hidden') : !!openGrammarMap[verseId];
+    openGrammarMap[verseId] = !currentlyOpen;
     renderReadingTab();
   }
 });
