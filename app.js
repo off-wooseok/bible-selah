@@ -186,6 +186,9 @@ let ttsPlayingVerseId = null;
 let ttsChapterPlaying = false;
 let ttsSessionToken = 0;
 let activeWordEl = null;
+let hoverTipShowTimer = null;
+let hoverTipHideTimer = null;
+let hoverTipTargetEl = null;
 
 function setActiveWordHighlight(el) {
   if (activeWordEl) activeWordEl.classList.remove('is-word-active');
@@ -1731,6 +1734,7 @@ function populateVerseContext(verseId) {
 }
 
 function openVocabModal(vocabId, verseId) {
+  hideVocabHoverTip(true);
   const entry = getAllVocabMap()[vocabId];
   if (!entry) return;
   const key = `c:${vocabId}:${verseId || ''}`;
@@ -1814,12 +1818,94 @@ function syncVocabModalButtons() {
 }
 
 function closeVocabModal() {
+  hideVocabHoverTip(true);
   document.getElementById('vocab-modal').classList.add('is-hidden');
   setActiveWordHighlight(null);
   activeVocabId = null;
   pendingPlainWord = null;
   activePopKey = null;
   popStep = 1;
+}
+
+// =========================================================================
+// DESKTOP MOUSE-HOVER VOCAB TOOLTIP (pointer: fine only)
+// =========================================================================
+function supportsFineHover() {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+
+function hideVocabHoverTip(immediate = false) {
+  clearTimeout(hoverTipShowTimer);
+  clearTimeout(hoverTipHideTimer);
+  hoverTipShowTimer = null;
+  const doHide = () => {
+    const tip = document.getElementById('vocab-hover-tip');
+    if (tip) {
+      tip.classList.remove('is-visible');
+      tip.setAttribute('aria-hidden', 'true');
+    }
+    hoverTipTargetEl = null;
+  };
+  if (immediate) doHide();
+  else hoverTipHideTimer = setTimeout(doHide, 80);
+}
+
+function showVocabHoverTip(el) {
+  if (!el || !supportsFineHover()) return;
+  const modalOpen = !document.getElementById('vocab-modal').classList.contains('is-hidden');
+  if (modalOpen) return;
+
+  const vocabId = el.dataset.vocabId;
+  const entry = vocabId ? getAllVocabMap()[vocabId] : null;
+  if (!entry) return;
+
+  const tip = document.getElementById('vocab-hover-tip');
+  if (!tip) return;
+
+  document.getElementById('vht-word').textContent = entry.word || '';
+  const pronEl = document.getElementById('vht-pron');
+  const pronTxt = shortPronHint(entry.pron);
+  pronEl.textContent = pronTxt;
+  pronEl.classList.toggle('hidden', !pronTxt);
+  const posEl = document.getElementById('vht-pos');
+  const posTxt = entry.pos || '';
+  posEl.textContent = posTxt;
+  posEl.classList.toggle('hidden', !posTxt);
+  document.getElementById('vht-meaning').textContent = entry.meaning || '';
+
+  // Measure off-screen position then place neatly above (or below if near top)
+  tip.style.left = '0px';
+  tip.style.top = '0px';
+  const rect = el.getBoundingClientRect();
+  const tipW = tip.offsetWidth || 220;
+  const tipH = tip.offsetHeight || 72;
+  const pad = 12;
+  const gap = 8;
+
+  let left = rect.left + rect.width / 2 - tipW / 2;
+  left = Math.max(pad, Math.min(window.innerWidth - tipW - pad, left));
+
+  let top = rect.top - tipH - gap;
+  if (top < 64) {
+    top = rect.bottom + gap;
+  }
+  top = Math.max(pad, Math.min(window.innerHeight - tipH - pad, top));
+
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
+  tip.classList.add('is-visible');
+  tip.setAttribute('aria-hidden', 'false');
+  hoverTipTargetEl = el;
+}
+
+function scheduleVocabHoverTip(el) {
+  if (!supportsFineHover()) return;
+  clearTimeout(hoverTipHideTimer);
+  clearTimeout(hoverTipShowTimer);
+  if (hoverTipTargetEl === el) return;
+  const tip = document.getElementById('vocab-hover-tip');
+  const alreadyVisible = tip && tip.classList.contains('is-visible');
+  hoverTipShowTimer = setTimeout(() => showVocabHoverTip(el), alreadyVisible ? 30 : 110);
 }
 
 // =========================================================================
@@ -3868,6 +3954,26 @@ document.getElementById('btn-tts-rate').addEventListener('click', () => {
 });
 document.getElementById('settings-font-range').addEventListener('input', (e) => setFontSize(e.target.value));
 document.getElementById('toggle-vocab-highlights').addEventListener('change', (e) => { state.showHighlights = e.target.checked; saveState(); renderReadingTab(); });
+
+// Reading tab hover tooltip for underlined vocab words (desktop mouse/trackpad)
+const versesContainerEl = document.getElementById('verses-container');
+versesContainerEl.addEventListener('pointerover', (e) => {
+  if (e.pointerType === 'touch') return;
+  const vocabEl = e.target.closest('[data-vocab-id]');
+  if (vocabEl) {
+    scheduleVocabHoverTip(vocabEl);
+  }
+});
+versesContainerEl.addEventListener('pointerout', (e) => {
+  if (e.pointerType === 'touch') return;
+  const vocabEl = e.target.closest('[data-vocab-id]');
+  if (!vocabEl) return;
+  const nextEl = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-vocab-id]') : null;
+  if (nextEl !== vocabEl) {
+    hideVocabHoverTip(false);
+  }
+});
+window.addEventListener('scroll', () => hideVocabHoverTip(true), { passive: true });
 
 // Reading tab delegated interactions
 document.getElementById('tab-read').addEventListener('click', (e) => {

@@ -639,3 +639,35 @@ article.is-speaking {
   padding: 0 2px;
   font-weight: 600;
 }
+
+/* === Desktop Hover Tooltip for Underlined Vocab Words === */
+.vocab-hover-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 45;
+  max-width: 280px;
+  min-width: 170px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  visibility: hidden;
+}
+
+.vocab-hover-tip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .vocab-hover-tip {
+    display: none !important;
+  }
+}
