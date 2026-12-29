@@ -1407,17 +1407,26 @@ function renderReadingTab() {
     footerEl.innerHTML = '';
   } else {
     const isChRead = getReadChapters(ctx.bookId).includes(ctx.chapterNum);
-    const hasPrev = !!getAdjacentChapterTarget(ctx, -1);
-    const hasNext = !!getAdjacentChapterTarget(ctx, 1);
+    const prevTarget = getAdjacentChapterTarget(ctx, -1);
+    const nextTarget = getAdjacentChapterTarget(ctx, 1);
+    const hasPrev = !!prevTarget;
+    const hasNext = !!nextTarget;
     footerEl.innerHTML = `
       <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
         <button id="btn-footer-prev" type="button" ${!hasPrev ? 'disabled' : ''} class="btn-subtle rounded-full px-3.5 py-2 text-xs font-semibold disabled:opacity-40">‹ 이전</button>
         <button id="btn-toggle-chapter-read" type="button"
-          class="flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-all"
+          class="flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all"
           style="border-color: ${isChRead ? 'var(--done-text)' : 'var(--border)'}; background-color: ${isChRead ? 'var(--done-bg)' : 'var(--bg-elevated)'}; color: ${isChRead ? 'var(--done-text)' : 'var(--text-muted)'};">
           <i data-lucide="${isChRead ? 'check-circle-2' : 'circle'}" class="h-3.5 w-3.5"></i>
-          <span>${escapeHtml(ctx.title)} ${isChRead ? '읽음 완료 ✓' : '이 장 읽음 완료'}</span>
+          <span>${isChRead ? `${escapeHtml(ctx.title)} 읽음 완료 ✓` : '이 장 읽음 완료'}</span>
         </button>
+        ${!isChRead && hasNext ? `
+          <button type="button" data-footer-complete-next
+            class="btn-primary flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold shadow-sm transition-all">
+            <i data-lucide="check-circle-2" class="h-3.5 w-3.5"></i>
+            <span>읽음 완료 · 다음 장 ›</span>
+          </button>
+        ` : ''}
         <button id="btn-footer-next" type="button" ${!hasNext ? 'disabled' : ''} class="btn-subtle rounded-full px-3.5 py-2 text-xs font-semibold disabled:opacity-40">다음 ›</button>
       </div>
     `;
@@ -1425,6 +1434,23 @@ function renderReadingTab() {
       toggleSingleChapterRead(ctx.bookId, ctx.chapterNum);
       renderReadingTab();
     });
+    const completeNextBtn = footerEl.querySelector('[data-footer-complete-next]');
+    if (completeNextBtn && nextTarget) {
+      completeNextBtn.addEventListener('click', async () => {
+        state.readChapters = state.readChapters || {};
+        const list = [...getReadChapters(ctx.bookId)];
+        if (!list.includes(ctx.chapterNum)) {
+          list.push(ctx.chapterNum);
+          list.sort((a, b) => a - b);
+          state.readChapters[ctx.bookId] = list;
+        }
+        const nextBookMeta = (booksCatalog.books || []).find(b => b.id === nextTarget.bookId);
+        const nextUnit = nextTarget.bookId === 'psalms' ? '편' : '장';
+        const nextLabel = nextBookMeta ? `${nextBookMeta.koName} ${nextTarget.chapterNum}${nextUnit}` : '다음 장';
+        await navigateToBookChapter(nextTarget.bookId, nextTarget.chapterNum);
+        showToast(`${ctx.title} 통독 완료 → ${nextLabel}`);
+      });
+    }
     document.getElementById('btn-footer-prev').addEventListener('click', () => navigateAdjacentChapter(-1));
     document.getElementById('btn-footer-next').addEventListener('click', () => navigateAdjacentChapter(1));
   }
