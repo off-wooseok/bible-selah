@@ -1145,9 +1145,6 @@ function renderReadingTab() {
   }
   renderRecentChaptersBar();
 
-  const doneInActive = ctx.verses.filter(v => state.completedVerses[v.id]).length;
-  document.getElementById('passage-progress-text').textContent = `${doneInActive}/${ctx.verses.length}절 체크`;
-
   const container = document.getElementById('verses-container');
   const currentMode = state.studyMode || 'clean';
   const isSide = state.layout === 'side';
@@ -1159,7 +1156,6 @@ function renderReadingTab() {
   if (currentMode === 'clean') {
     container.className = 'clean-page-sheet mode-clean space-y-0.5';
     container.innerHTML = ctx.verses.map(v => {
-      const isDone = !!state.completedVerses[v.id];
       const isBookmarked = !!state.bookmarkedVerses[v.id];
       const isGrammarOpen = !!openGrammarMap[v.id];
       const isFocused = focusedVerseId === v.id || isGrammarOpen;
@@ -1185,7 +1181,6 @@ function renderReadingTab() {
                 <sup class="verse-sup">${escapeHtml(String(v.num))}</sup>${renderHighlightedEnglish(enTxt, v.vocabIds)}
                 ${isBookmarked ? `<span class="ml-1 inline-block text-[10px] align-super" style="color: var(--vocab-border);" title="북마크됨">●</span>` : ''}
                 ${noteVal.trim() ? `<span class="ml-0.5 inline-block text-[10px] align-super" style="color: var(--accent);" title="묵상 메모 있음">✎</span>` : ''}
-                ${isDone ? `<span class="ml-0.5 inline-block text-[10px] align-super" style="color: var(--done-text);" title="학습 완료">✓</span>` : ''}
               </p>
             ` : ''}
             ${showKo ? `
@@ -1214,12 +1209,6 @@ function renderReadingTab() {
                 <i data-lucide="bookmark" class="h-3 w-3"></i>
                 <span>${isBookmarked ? '북마크됨' : '북마크'}</span>
               </button>
-              <button type="button" data-action="done" data-verse-id="${escapeHtml(v.id)}"
-                class="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
-                style="background-color: ${isDone ? 'var(--done-bg)' : 'var(--bg-subtle)'}; color: ${isDone ? 'var(--done-text)' : 'var(--text-muted)'};">
-                <i data-lucide="${isDone ? 'check-circle-2' : 'circle'}" class="h-3 w-3"></i>
-                <span>${isDone ? '완료됨' : '체크'}</span>
-              </button>
               <span class="ml-auto text-[10px]" style="color: var(--text-soft);">단어 탭 → 사전·저장</span>
             </div>
           ` : ''}
@@ -1244,7 +1233,6 @@ function renderReadingTab() {
   } else {
     container.className = 'space-y-3.5';
     container.innerHTML = ctx.verses.map(v => {
-      const isDone = !!state.completedVerses[v.id];
       const isBookmarked = !!state.bookmarkedVerses[v.id];
       const isGrammarOpen = !!openGrammarMap[v.id];
       const noteVal = state.notes[v.id] || '';
@@ -1338,12 +1326,6 @@ function renderReadingTab() {
                 class="flex h-8 w-8 items-center justify-center rounded-lg"
                 style="background-color: ${isBookmarked ? 'var(--vocab-bg)' : 'var(--bg-subtle)'}; color: ${isBookmarked ? 'var(--vocab-text)' : 'var(--text-soft)'};">
                 <i data-lucide="bookmark" class="h-4 w-4"></i>
-              </button>
-              <button type="button" data-action="done" data-verse-id="${escapeHtml(v.id)}"
-                class="flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold"
-                style="background-color: ${isDone ? 'var(--done-bg)' : 'var(--bg-subtle)'}; color: ${isDone ? 'var(--done-text)' : 'var(--text-muted)'};">
-                <i data-lucide="${isDone ? 'check-circle-2' : 'circle'}" class="h-3.5 w-3.5"></i>
-                <span>${isDone ? '완료' : '체크'}</span>
               </button>
             </div>
           </div>
@@ -3891,10 +3873,6 @@ document.getElementById('tab-read').addEventListener('click', (e) => {
   if (action === 'bookmark') {
     if (state.bookmarkedVerses[verseId]) delete state.bookmarkedVerses[verseId];
     else state.bookmarkedVerses[verseId] = true;
-    saveState(); renderReadingTab();
-  } else if (action === 'done') {
-    if (state.completedVerses[verseId]) delete state.completedVerses[verseId];
-    else state.completedVerses[verseId] = true;
     saveState(); renderReadingTab();
   } else if (action === 'toggle-grammar') {
     openGrammarMap[verseId] = !openGrammarMap[verseId];
