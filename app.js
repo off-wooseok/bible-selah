@@ -596,7 +596,13 @@ function buildVocabIndex() {
   VOCAB_PHRASE_INDEX = new Map();
   VOCAB_SCOPED_SINGLE = new Map();
 
-  for (const [id, entry] of Object.entries(VOCAB_DICT || {})) {
+  const allEntries = [
+    ...Object.entries(state.customVocab || {}),
+    ...Object.entries(VOCAB_DICT || {})
+  ];
+
+  for (const [id, entry] of allEntries) {
+    if (!entry || !entry.word) continue;
     const scopedOnly = !!entry.scopedOnly;
     const cleanHead = String(entry.word || '')
       .replace(/\s*\([^)]*\)/g, '')
@@ -1711,17 +1717,23 @@ function shortPronHint(pron) {
 }
 
 function applyPopoverStep(step) {
-  popStep = Math.max(1, Math.min(3, step));
+  const isCurated = !!activeVocabId;
+  const maxStep = isCurated ? 3 : 2;
+  popStep = Math.max(1, Math.min(maxStep, step));
   [1, 2, 3].forEach(n => {
     const dot = document.getElementById(`sdot-${n}`);
-    if (dot) dot.classList.toggle('is-on', n <= popStep);
+    if (dot) {
+      dot.classList.toggle('hidden', n > maxStep);
+      dot.classList.toggle('is-on', n <= popStep);
+    }
   });
   document.querySelectorAll('[data-pop-step]').forEach(btn => {
-    btn.classList.toggle('is-active', Number(btn.dataset.popStep) === popStep);
+    const s = Number(btn.dataset.popStep);
+    btn.classList.toggle('hidden', s > maxStep);
+    btn.classList.toggle('is-active', s === popStep);
   });
   document.getElementById('vm-step-2').classList.toggle('hidden', popStep < 2);
-  document.getElementById('vm-step-3').classList.toggle('hidden', popStep < 3);
-  const isCurated = !!activeVocabId;
+  document.getElementById('vm-step-3').classList.toggle('hidden', !isCurated || popStep < 3);
   document.getElementById('vm-curated-details').classList.toggle('hidden', !isCurated);
   document.getElementById('vm-custom-form').classList.toggle('hidden', isCurated);
   refreshIcons();
@@ -1797,12 +1809,13 @@ function openVocabModal(vocabId, verseId) {
 }
 
 function openPlainWordModal(word, verseId) {
+  hideVocabHoverTip(true);
   const cleanWord = String(word || '').trim();
   if (!cleanWord) return;
   const key = `p:${cleanWord.toLowerCase()}:${verseId || ''}`;
   const isOpen = !document.getElementById('vocab-modal').classList.contains('is-hidden');
   if (isOpen && activePopKey === key) {
-    applyPopoverStep(popStep >= 3 ? 1 : popStep + 1);
+    applyPopoverStep(popStep >= 2 ? 1 : popStep + 1);
     return;
   }
   activePopKey = key;
@@ -1824,6 +1837,32 @@ function openPlainWordModal(word, verseId) {
   applyPopoverStep(1);
   document.getElementById('vocab-modal').classList.remove('is-hidden');
   refreshIcons();
+}
+
+function saveUserCustomVocab(rawWord, rawMeaning, rawNote, refLabel) {
+  const cleanWord = String(rawWord || '').trim();
+  const meaning = String(rawMeaning || '').trim();
+  const note = String(rawNote || '').trim();
+  if (!cleanWord || !meaning) return null;
+  const slug = cleanWord.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const id = 'u-' + (slug || Date.now());
+  const ctx = getActiveChapterContext();
+  state.customVocab = state.customVocab || {};
+  state.customVocab[id] = {
+    id,
+    word: cleanWord,
+    pron: '내 추가 단어',
+    pos: '직접 추가',
+    ref: refLabel || (ctx ? ctx.title : '직접 추가'),
+    meaning,
+    confusing: note || '직접 추가해 저장한 단어입니다.',
+    exampleEn: '',
+    exampleKo: ''
+  };
+  if (!state.savedVocabIds.includes(id)) state.savedVocabIds.unshift(id);
+  buildVocabIndex();
+  saveState();
+  return id;
 }
 
 function syncVocabModalButtons() {
@@ -2588,6 +2627,7 @@ function renderVocabTab() {
   const remainCount = items.length - visibleItems.length;
   listEl.innerHTML = visibleItems.map(w => {
     const isSaved = state.savedVocabIds.includes(w.id);
+    const isCustom = !!(state.customVocab && state.customVocab[w.id]);
     const mastery = state.mastery[w.id];
     return `
       <div class="surface-card rounded-2xl p-4">
@@ -2601,17 +2641,27 @@ function renderVocabTab() {
                 <i data-lucide="volume-2" class="h-3.5 w-3.5"></i>
               </button>
               <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--bg-subtle); color: var(--text-muted);">${escapeHtml(w.ref || '')}</span>
+              ${isCustom ? `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--accent-soft); color: var(--accent);">내 추가</span>` : ''}
               ${mastery === 'known' ? `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--done-bg); color: var(--done-text);">알고 있음</span>` : ''}
               ${mastery === 'review' ? `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background-color: var(--warn-bg); color: var(--warn-text);">다시 보기</span>` : ''}
             </div>
             <p class="mt-0.5 text-[11px]" style="color: var(--text-soft);">${escapeHtml(w.pron || '')} · ${escapeHtml(w.pos || '')}</p>
             <p class="mt-1.5 text-sm font-bold">${escapeHtml(w.meaning)}</p>
           </div>
-          <button type="button" data-action="quick-save-vocab" data-vocab-id="${w.id}"
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
-            style="border-color: ${isSaved ? 'var(--accent)' : 'var(--border)'}; background-color: ${isSaved ? 'var(--accent-soft)' : 'var(--bg-subtle)'}; color: ${isSaved ? 'var(--accent)' : 'var(--text-soft)'};">
-            <i data-lucide="${isSaved ? 'bookmark-check' : 'bookmark-plus'}" class="h-4 w-4"></i>
-          </button>
+          <div class="flex shrink-0 items-center gap-1">
+            ${isCustom ? `
+              <button type="button" data-action="delete-custom-vocab" data-vocab-id="${escapeHtml(w.id)}" title="직접 추가 단어 삭제"
+                class="flex h-8 w-8 items-center justify-center rounded-xl"
+                style="background-color: var(--warn-bg); color: var(--warn-text);">
+                <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+              </button>
+            ` : ''}
+            <button type="button" data-action="quick-save-vocab" data-vocab-id="${w.id}"
+              class="flex h-8 w-8 items-center justify-center rounded-xl border"
+              style="border-color: ${isSaved ? 'var(--accent)' : 'var(--border)'}; background-color: ${isSaved ? 'var(--accent-soft)' : 'var(--bg-subtle)'}; color: ${isSaved ? 'var(--accent)' : 'var(--text-soft)'};">
+              <i data-lucide="${isSaved ? 'bookmark-check' : 'bookmark-plus'}" class="h-4 w-4"></i>
+            </button>
+          </div>
         </div>
         <p class="mt-2 rounded-xl px-2.5 py-2 text-xs leading-relaxed" style="background-color: var(--bg-subtle); color: var(--text-muted);">${escapeHtml(w.confusing || '')}</p>
       </div>
@@ -3176,6 +3226,7 @@ async function syncWithFirestore(opts = {}) {
       const changedLocally = remoteTs > localTs || JSON.stringify(getSyncablePayload()) !== JSON.stringify({ ...merged, localTranslationsMeta: undefined, activeKoTranslationId: undefined, activeEnTranslationId: undefined });
       if (changedLocally) {
         state = merged;
+        buildVocabIndex();
         saveState({ skipTimestamp: true, skipSync: true });
         if (!isCustomActive()) {
           await ensureBookLoaded(state.activeBookId);
@@ -3453,6 +3504,7 @@ async function syncWithCloud(opts = {}) {
       const changedLocally = remoteTs > localTs || JSON.stringify(getSyncablePayload()) !== JSON.stringify({ ...merged, localTranslationsMeta: undefined, activeKoTranslationId: undefined, activeEnTranslationId: undefined });
       if (changedLocally) {
         state = merged;
+        buildVocabIndex();
         saveState({ skipTimestamp: true, skipSync: true });
         if (!isCustomActive()) {
           await ensureBookLoaded(state.activeBookId);
@@ -3612,6 +3664,7 @@ function handleImportFile(file) {
       const parsed = JSON.parse(String(reader.result));
       const incoming = (parsed.data && typeof parsed.data === 'object') ? parsed.data : parsed;
       state = { ...structuredClone(defaultState), ...incoming };
+      buildVocabIndex();
       saveState();
       applyThemeAndTypography();
       switchTab(state.activeTab || 'read');
@@ -4098,7 +4151,10 @@ document.getElementById('btn-speak-example').addEventListener('click', () => {
 });
 document.getElementById('btn-close-vocab').addEventListener('click', closeVocabModal);
 document.getElementById('vocab-modal').addEventListener('click', (e) => { if (e.target.id === 'vocab-modal') closeVocabModal(); });
-document.getElementById('btn-step-advance').addEventListener('click', () => applyPopoverStep(popStep >= 3 ? 1 : popStep + 1));
+document.getElementById('btn-step-advance').addEventListener('click', () => {
+  const maxStep = activeVocabId ? 3 : 2;
+  applyPopoverStep(popStep >= maxStep ? 1 : popStep + 1);
+});
 document.querySelectorAll('[data-pop-step]').forEach(btn => btn.addEventListener('click', () => applyPopoverStep(Number(btn.dataset.popStep))));
 document.getElementById('btn-toggle-save-vocab').addEventListener('click', () => {
   if (!activeVocabId) return;
@@ -4119,12 +4175,11 @@ document.getElementById('vm-custom-form').addEventListener('submit', (e) => {
   const meaning = document.getElementById('vm-custom-meaning').value.trim();
   const note = document.getElementById('vm-custom-note').value.trim();
   if (!meaning) return;
-  const id = 'u-' + pendingPlainWord.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const ctx = getActiveChapterContext();
-  state.customVocab = state.customVocab || {};
-  state.customVocab[id] = { id, word: pendingPlainWord, pron: '내 추가 단어', pos: '사용자', ref: ctx ? ctx.title : '직접 추가', meaning, confusing: note || '직접 입력해 저장한 단어입니다.', exampleEn: '', exampleKo: '' };
-  if (!state.savedVocabIds.includes(id)) state.savedVocabIds.push(id);
-  saveState(); showToast(`"${pendingPlainWord}" 저장됨`); closeVocabModal(); renderReadingTab();
+  const savedWord = pendingPlainWord;
+  saveUserCustomVocab(savedWord, meaning, note);
+  showToast(`"${savedWord}" 내 단어장에 저장됨 (본문 자동 밑줄 적용)`);
+  closeVocabModal();
+  renderReadingTab();
 });
 
 // Dual BYOT Translation Manager events
@@ -4237,6 +4292,29 @@ document.getElementById('notes-list').addEventListener('click', async (e) => {
 });
 
 // Vocab / Review / Add events
+document.getElementById('btn-toggle-vocab-add').addEventListener('click', () => {
+  const form = document.getElementById('vocab-add-form');
+  form.classList.toggle('hidden');
+  if (!form.classList.contains('hidden')) {
+    document.getElementById('vocab-add-word')?.focus();
+  }
+});
+document.getElementById('vocab-add-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const wordInput = document.getElementById('vocab-add-word');
+  const meaningInput = document.getElementById('vocab-add-meaning');
+  const noteInput = document.getElementById('vocab-add-note');
+  const word = wordInput.value.trim();
+  const meaning = meaningInput.value.trim();
+  const note = noteInput.value.trim();
+  if (!word || !meaning) return;
+  saveUserCustomVocab(word, meaning, note, '직접 추가');
+  e.target.reset();
+  e.target.classList.add('hidden');
+  vocabFilter = 'saved';
+  renderVocabTab();
+  showToast(`"${word}" 추가됨 (본문에서도 자동 밑줄 표시)`);
+});
 document.querySelectorAll('.vocab-filter-btn').forEach(btn => btn.addEventListener('click', () => { vocabFilter = btn.dataset.vocabFilter; vocabVisibleLimit = 40; renderVocabTab(); }));
 document.getElementById('vocab-search').addEventListener('input', (e) => { vocabQuery = e.target.value; vocabVisibleLimit = 40; renderVocabTab(); });
 document.getElementById('vocab-list').addEventListener('click', (e) => {
@@ -4248,6 +4326,21 @@ document.getElementById('vocab-list').addEventListener('click', (e) => {
   const sp = e.target.closest('[data-action="speak-word"]');
   if (sp) {
     speakEnglishText(sp.dataset.speakText, { rate: Math.min(getTtsRate(), 0.95) });
+    return;
+  }
+  const delBtn = e.target.closest('[data-action="delete-custom-vocab"]');
+  if (delBtn) {
+    const id = delBtn.dataset.vocabId;
+    const entry = state.customVocab && state.customVocab[id];
+    openConfirm('직접 추가 단어 삭제', `"${entry ? entry.word : '이 단어'}"를 단어장에서 삭제할까요?`, () => {
+      if (state.customVocab) delete state.customVocab[id];
+      state.savedVocabIds = state.savedVocabIds.filter(x => x !== id);
+      if (state.mastery) delete state.mastery[id];
+      buildVocabIndex();
+      saveState();
+      renderVocabTab();
+      showToast('단어를 삭제했습니다.');
+    });
     return;
   }
   const sb = e.target.closest('[data-action="quick-save-vocab"]');
@@ -4305,7 +4398,7 @@ document.getElementById('contact-form').addEventListener('submit', (e) => {
 document.getElementById('btn-copy-email').addEventListener('click', () => copyTextFallback(CONTACT_EMAIL).then(() => showToast(`복사됨: ${CONTACT_EMAIL}`)));
 document.getElementById('btn-reset-request').addEventListener('click', () => {
   openConfirm('학습 기록 초기화', '모든 학습 기록이 초기화됩니다.', () => {
-    state = structuredClone(defaultState); openGrammarMap = {}; focusedVerseId = null; saveState(); applyThemeAndTypography(); navigateToBookChapter('genesis', 1);
+    state = structuredClone(defaultState); openGrammarMap = {}; verseViewOverrides = {}; focusedVerseId = null; buildVocabIndex(); saveState(); applyThemeAndTypography(); navigateToBookChapter('genesis', 1);
     document.getElementById('settings-modal').classList.add('hidden'); document.getElementById('settings-modal').classList.remove('flex');
   });
 });
