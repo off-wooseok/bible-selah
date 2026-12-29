@@ -20,6 +20,8 @@
       --done-text: #2B5933;
       --warn-bg: #F7E4DC;
       --warn-text: #853823;
+      --red-letter: #9E2B25;
+      --red-letter-ko: #8C2722;
       --shadow: 0 2px 14px rgba(58, 44, 28, 0.06);
       --shadow-lg: 0 12px 32px rgba(47, 38, 30, 0.14);
       /* Grammar clause highlight colors */
@@ -54,6 +56,8 @@
       --done-text: #225432;
       --warn-bg: #FBEAE6;
       --warn-text: #8A3320;
+      --red-letter: #B02626;
+      --red-letter-ko: #9B2323;
       --shadow: 0 2px 12px rgba(24, 28, 25, 0.05);
       --shadow-lg: 0 12px 32px rgba(24, 28, 25, 0.12);
       --g-blue-bg: rgba(43, 108, 176, 0.10);
@@ -87,6 +91,8 @@
       --done-text: #96D4A6;
       --warn-bg: #3D241F;
       --warn-text: #F0A392;
+      --red-letter: #EA8B82;
+      --red-letter-ko: #DC8077;
       --shadow: 0 2px 14px rgba(0, 0, 0, 0.28);
       --shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.45);
       --g-blue-bg: rgba(96, 165, 250, 0.16);
@@ -638,6 +644,15 @@ article.is-speaking {
   border-radius: 4px;
   padding: 0 2px;
   font-weight: 600;
+}
+
+/* === Red-Letter Edition (예수님 말씀 적색 표기) === */
+.red-letter {
+  color: var(--red-letter);
+}
+
+.red-letter-ko {
+  color: var(--red-letter-ko);
 }
 
 /* === Desktop Hover Tooltip for Underlined Vocab Words === */

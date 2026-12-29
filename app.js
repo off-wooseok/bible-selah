@@ -20,6 +20,7 @@ const defaultState = {
   fontSize: 17,
   ttsRate: 1.0,
   showHighlights: true,
+  showRedLetter: true,
   activeTab: 'read', // read | notes | vocab | review | add
   activeBookId: 'genesis',
   activeChapterNum: 1,
@@ -143,6 +144,7 @@ let VOCAB_SINGLE_INDEX = new Map();
 let VOCAB_PHRASE_INDEX = new Map();
 let VOCAB_SCOPED_SINGLE = new Map();
 let GRAMMAR_MAP = {};
+let RED_LETTER_MAP = {};
 
 let state = loadState();
 let openGrammarMap = {};
@@ -272,15 +274,17 @@ async function warmActiveTranslations() {
 
 async function bootstrapData() {
   try {
-    const [catalog, vocab, grammar] = await Promise.all([
+    const [catalog, vocab, grammar, redLetter] = await Promise.all([
       fetchJson('./data/books.json'),
       fetchJson('./data/study/vocab.json?v=20261225-3'),
-      fetchJson('./data/study/grammar.json')
+      fetchJson('./data/study/grammar.json'),
+      fetchJson('./data/study/red-letter.json?v=20261225-21').catch(() => ({}))
     ]);
     booksCatalog = catalog;
     VOCAB_DICT = vocab;
     buildVocabIndex();
     GRAMMAR_MAP = grammar;
+    RED_LETTER_MAP = redLetter || {};
 
     await warmActiveTranslations();
 
@@ -1033,6 +1037,8 @@ function applyThemeAndTypography() {
   document.getElementById('settings-font-val').textContent = `${state.fontSize}px`;
   document.getElementById('settings-font-range').value = state.fontSize;
   document.getElementById('toggle-vocab-highlights').checked = state.showHighlights;
+  const rlToggle = document.getElementById('toggle-red-letter');
+  if (rlToggle) rlToggle.checked = state.showRedLetter !== false;
   const rateBtn = document.getElementById('btn-tts-rate');
   if (rateBtn) rateBtn.textContent = `${getTtsRate().toFixed(1)}x`;
 
@@ -1117,6 +1123,79 @@ function switchTab(tab, opts = {}) {
   refreshIcons();
 }
 
+// =========================================================================
+// RED-LETTER EDITION RENDERING (예수님 말씀 적색 표기 · 2,059절)
+// =========================================================================
+function getRedLetterSpec(verseId) {
+  if (state.showRedLetter === false || !verseId) return null;
+  return RED_LETTER_MAP[verseId] || null;
+}
+
+function renderEnglishWithRedLetter(text, vocabIds, verseId) {
+  const rl = getRedLetterSpec(verseId);
+  if (!rl) return renderHighlightedEnglish(text, vocabIds);
+  if (rl === 1) {
+    return `<span class="red-letter">${renderHighlightedEnglish(text, vocabIds)}</span>`;
+  }
+  const isDefaultWeb = (state.activeEnTranslationId || 'web') === 'web';
+  if (!isDefaultWeb || !Array.isArray(rl.e) || !rl.e.length) {
+    return renderHighlightedEnglish(text, vocabIds);
+  }
+  const out = [];
+  let cursor = 0;
+  for (const [s, e] of rl.e) {
+    const start = Math.max(cursor, Math.min(text.length, s));
+    const end = Math.max(start, Math.min(text.length, e));
+    if (start > cursor) {
+      out.push(renderHighlightedEnglish(text.slice(cursor, start), vocabIds));
+    }
+    if (end > start) {
+      out.push(`<span class="red-letter">${renderHighlightedEnglish(text.slice(start, end), vocabIds)}</span>`);
+    }
+    cursor = end;
+  }
+  if (cursor < text.length) {
+    out.push(renderHighlightedEnglish(text.slice(cursor), vocabIds));
+  }
+  return out.join('');
+}
+
+function renderKoreanWithRedLetter(text, verseId) {
+  const rl = getRedLetterSpec(verseId);
+  if (!rl) return escapeHtml(text);
+  if (rl === 1) {
+    return `<span class="red-letter-ko">${escapeHtml(text)}</span>`;
+  }
+  const isDefaultKrv = (state.activeKoTranslationId || 'krv') === 'krv';
+  if (!isDefaultKrv || !Array.isArray(rl.k) || !rl.k.length) {
+    return escapeHtml(text);
+  }
+  const out = [];
+  let cursor = 0;
+  for (const [s, e] of rl.k) {
+    const start = Math.max(cursor, Math.min(text.length, s));
+    const end = Math.max(start, Math.min(text.length, e));
+    if (start > cursor) out.push(escapeHtml(text.slice(cursor, start)));
+    if (end > start) out.push(`<span class="red-letter-ko">${escapeHtml(text.slice(start, end))}</span>`);
+    cursor = end;
+  }
+  if (cursor < text.length) out.push(escapeHtml(text.slice(cursor)));
+  return out.join('');
+}
+
+function isChunkInRedLetter(chunkText, enFullText, verseId) {
+  const rl = getRedLetterSpec(verseId);
+  if (!rl) return false;
+  if (rl === 1) return true;
+  if ((state.activeEnTranslationId || 'web') !== 'web' || !Array.isArray(rl.e)) return false;
+  const normChunk = String(chunkText || '').trim();
+  if (!normChunk) return false;
+  const idx = String(enFullText || '').indexOf(normChunk);
+  if (idx < 0) return false;
+  const mid = idx + Math.floor(normChunk.length / 2);
+  return rl.e.some(([s, e]) => mid >= s && mid <= e);
+}
+
 function renderVerseModeMiniSwitch(verseId, activeMode, hasGrammarData) {
   const dot = hasGrammarData
     ? `<span class="ml-0.5 inline-block h-1 w-1 rounded-full" style="background-color: var(--accent);"></span>`
@@ -1140,14 +1219,17 @@ function renderVerseStudyBody(v, vMode, opts) {
     return `
       <div class="mb-1 text-[10.5px] font-medium" style="color: var(--text-soft);">※ 아래 한글 풀이는 <strong>학습용 참고 직역</strong>입니다.</div>
       <div class="chunk-list">
-        ${v.chunks.map(ch => `
-          <div class="chunk-card">
-            ${showEn ? `<p class="font-en leading-[1.6]" style="font-size: ${Math.max(14, enSize - 1)}px; color: var(--text);">${renderHighlightedEnglish(ch.en, v.vocabIds)}</p>` : ''}
-            ${showKo ? `<p class="chunk-ko"><span class="mr-1 font-semibold" style="color: var(--accent);">→</span>${escapeHtml(ch.ko)}</p>` : ''}
-          </div>
-        `).join('')}
+        ${v.chunks.map(ch => {
+          const isRed = isChunkInRedLetter(ch.en, enTxt, v.id);
+          return `
+            <div class="chunk-card">
+              ${showEn ? `<p class="font-en leading-[1.6] ${isRed ? 'red-letter' : ''}" style="font-size: ${Math.max(14, enSize - 1)}px; ${isRed ? '' : 'color: var(--text);'}">${renderHighlightedEnglish(ch.en, v.vocabIds)}</p>` : ''}
+              ${showKo ? `<p class="chunk-ko ${isRed ? 'red-letter-ko' : ''}"><span class="mr-1 font-semibold" style="color: var(--accent);">→</span>${escapeHtml(ch.ko)}</p>` : ''}
+            </div>
+          `;
+        }).join('')}
       </div>
-      ${showKo ? `<p class="font-ko-serif mt-2.5 rounded-xl px-2.5 py-2 text-[12px] leading-relaxed" style="background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-soft);">전체 번역: ${escapeHtml(koTxt)}</p>` : ''}
+      ${showKo ? `<p class="font-ko-serif mt-2.5 rounded-xl px-2.5 py-2 text-[12px] leading-relaxed" style="background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-soft);">전체 번역: ${renderKoreanWithRedLetter(koTxt, v.id)}</p>` : ''}
     `;
   }
   if (vMode === 'chunk' && !hasChunks) {
@@ -1159,15 +1241,18 @@ function renderVerseStudyBody(v, vMode, opts) {
           <span>단어 탭으로 바로 뜻 보기</span>
         </div>
         <div class="chunk-list">
-          ${autoChunks.map((chunkEn, idx) => `
-            <div class="chunk-card flex items-baseline gap-2">
-              <span class="shrink-0 font-mono text-[10.5px] font-semibold" style="color: var(--accent); opacity: 0.75;">${idx + 1}</span>
-              <p class="font-en leading-[1.65]" style="font-size: ${Math.max(14, enSize - 1)}px; color: var(--text);">${renderHighlightedEnglish(chunkEn, v.vocabIds)}</p>
-            </div>
-          `).join('')}
+          ${autoChunks.map((chunkEn, idx) => {
+            const isRed = isChunkInRedLetter(chunkEn, enTxt, v.id);
+            return `
+              <div class="chunk-card flex items-baseline gap-2">
+                <span class="shrink-0 font-mono text-[10.5px] font-semibold" style="color: var(--accent); opacity: 0.75;">${idx + 1}</span>
+                <p class="font-en leading-[1.65] ${isRed ? 'red-letter' : ''}" style="font-size: ${Math.max(14, enSize - 1)}px; ${isRed ? '' : 'color: var(--text);'}">${renderHighlightedEnglish(chunkEn, v.vocabIds)}</p>
+              </div>
+            `;
+          }).join('')}
         </div>
       ` : ''}
-      ${showKo ? `<p class="font-ko-serif ${showEn ? 'mt-2.5' : ''} rounded-xl px-3 py-2 leading-[1.7]" style="font-size: ${koSize}px; background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-muted);">${showEn ? '<span class="mr-1 text-[11px] font-semibold" style="color: var(--text-soft);">전체 번역</span>' : ''}${escapeHtml(koTxt)}</p>` : ''}
+      ${showKo ? `<p class="font-ko-serif ${showEn ? 'mt-2.5' : ''} rounded-xl px-3 py-2 leading-[1.7]" style="font-size: ${koSize}px; background-color: var(--bg-elevated); border: 1px dashed var(--border); color: var(--text-muted);">${showEn ? '<span class="mr-1 text-[11px] font-semibold" style="color: var(--text-soft);">전체 번역</span>' : ''}${renderKoreanWithRedLetter(koTxt, v.id)}</p>` : ''}
     `;
   }
   if (vMode === 'grammar' && hasGrammarSegs) {
@@ -1180,14 +1265,14 @@ function renderVerseStudyBody(v, vMode, opts) {
             `).join(' ')}
           </p>
         ` : ''}
-        ${showKo ? `<p class="font-ko-serif rounded-xl px-3 py-2 leading-[1.68]" style="font-size: ${koSize}px; background-color: var(--bg-subtle); color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
+        ${showKo ? `<p class="font-ko-serif rounded-xl px-3 py-2 leading-[1.68]" style="font-size: ${koSize}px; background-color: var(--bg-subtle); color: var(--text-muted);">${renderKoreanWithRedLetter(koTxt, v.id)}</p>` : ''}
       </div>
     `;
   }
   return `
     <div class="${isSide ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 lg:gap-8' : 'space-y-2.5'}">
-      ${showEn ? `<p class="font-en leading-[1.72]" style="font-size: ${enSize}px; color: var(--text);">${renderHighlightedEnglish(enTxt, v.vocabIds)}</p>` : ''}
-      ${showKo ? `<p class="font-ko-serif leading-[1.72]" style="font-size: ${koSize}px; color: var(--text-muted);">${escapeHtml(koTxt)}</p>` : ''}
+      ${showEn ? `<p class="font-en leading-[1.72]" style="font-size: ${enSize}px; color: var(--text);">${renderEnglishWithRedLetter(enTxt, v.vocabIds, v.id)}</p>` : ''}
+      ${showKo ? `<p class="font-ko-serif leading-[1.72]" style="font-size: ${koSize}px; color: var(--text-muted);">${renderKoreanWithRedLetter(koTxt, v.id)}</p>` : ''}
     </div>
     ${vMode === 'grammar' && !hasGrammarNote ? `<p class="mt-2 text-[11px]" style="color: var(--text-soft);">이 절은 등록된 문법 분석이 없습니다 · 단어를 탭해 뜻을 보거나 메모를 남길 수 있어요.</p>` : ''}
   `;
@@ -1277,14 +1362,14 @@ function renderReadingTab() {
           <div class="${isSide ? 'grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-6 lg:gap-10' : 'space-y-1'}">
             ${showEn ? `
               <p class="font-en leading-[1.78]" style="font-size: ${enSize}px; color: var(--text);">
-                <sup class="verse-sup">${escapeHtml(String(v.num))}</sup>${renderHighlightedEnglish(enTxt, v.vocabIds)}
+                <sup class="verse-sup">${escapeHtml(String(v.num))}</sup>${renderEnglishWithRedLetter(enTxt, v.vocabIds, v.id)}
                 ${isBookmarked ? `<span class="ml-1 inline-block text-[10px] align-super" style="color: var(--vocab-border);" title="북마크됨">●</span>` : ''}
                 ${noteVal.trim() ? `<span class="ml-0.5 inline-block text-[10px] align-super" style="color: var(--accent);" title="묵상 메모 있음">✎</span>` : ''}
               </p>
             ` : ''}
             ${showKo ? `
               <p class="font-ko-serif leading-[1.72]" style="font-size: ${koSize}px; color: ${state.layout === 'ko' ? 'var(--text)' : 'var(--text-muted)'};">
-                ${!showEn ? `<sup class="verse-sup">${escapeHtml(String(v.num))}</sup>` : ''}${escapeHtml(koTxt)}
+                ${!showEn ? `<sup class="verse-sup">${escapeHtml(String(v.num))}</sup>` : ''}${renderKoreanWithRedLetter(koTxt, v.id)}
               </p>
             ` : ''}
           </div>
@@ -4036,6 +4121,7 @@ document.getElementById('btn-tts-rate').addEventListener('click', () => {
 });
 document.getElementById('settings-font-range').addEventListener('input', (e) => setFontSize(e.target.value));
 document.getElementById('toggle-vocab-highlights').addEventListener('change', (e) => { state.showHighlights = e.target.checked; saveState(); renderReadingTab(); });
+document.getElementById('toggle-red-letter').addEventListener('change', (e) => { state.showRedLetter = e.target.checked; saveState(); renderReadingTab(); });
 
 // Reading tab hover tooltip for underlined vocab words (desktop mouse/trackpad)
 const versesContainerEl = document.getElementById('verses-container');

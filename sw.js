@@ -6,16 +6,16 @@
    - Never caches GitHub API sync calls (api.github.com)
    ========================================================================== */
 
-const SHELL_CACHE = 'bible-selah-shell-v20261225-20';
+const SHELL_CACHE = 'bible-selah-shell-v20261225-21';
 const DATA_CACHE = 'bible-selah-data-v1';
 const CDN_CACHE = 'bible-selah-cdn-v1';
 
 const CORE_SHELL_URLS = [
   './',
   './index.html',
-  './styles.css?v=20261225-20',
-  './firebase-config.js?v=20261225-20',
-  './app.js?v=20261225-20',
+  './styles.css?v=20261225-21',
+  './firebase-config.js?v=20261225-21',
+  './app.js?v=20261225-21',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -25,7 +25,8 @@ const CORE_SHELL_URLS = [
 const CORE_DATA_URLS = [
   './data/books.json',
   './data/study/vocab.json?v=20261225-3',
-  './data/study/grammar.json'
+  './data/study/grammar.json',
+  './data/study/red-letter.json?v=20261225-21'
 ];
 
 const CDN_HOSTS = new Set([
