@@ -3033,13 +3033,51 @@ function saveSyncConfig(cfg) {
   } catch (e) {}
 }
 
-function getSyncablePayload() {
-  const copy = structuredClone(state);
+function getSyncablePayloadFrom(src) {
+  const copy = structuredClone(src || state);
   // Keep device-local BYOT copyright translations strictly on-device
   delete copy.localTranslationsMeta;
   delete copy.activeKoTranslationId;
   delete copy.activeEnTranslationId;
   return copy;
+}
+
+function getSyncablePayload() {
+  return getSyncablePayloadFrom(state);
+}
+
+function stableStringify(val) {
+  if (val === null || typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) return '[' + val.map(stableStringify).join(',') + ']';
+  const keys = Object.keys(val).sort();
+  return '{' + keys.map(k => JSON.stringify(k) + ':' + stableStringify(val[k])).join(',') + '}';
+}
+
+async function applyMergedRemoteState(remoteData) {
+  if (!remoteData) return false;
+  const merged = mergeSyncedState(state, remoteData);
+  const changedLocally = stableStringify(getSyncablePayloadFrom(state)) !== stableStringify(getSyncablePayloadFrom(merged));
+  if (!changedLocally) return false;
+
+  const prevTab = state.activeTab;
+  const prevBook = state.activeBookId;
+  const prevChapter = state.activeChapterNum;
+  const savedScrollY = window.scrollY;
+
+  state = merged;
+  buildVocabIndex();
+  saveState({ skipTimestamp: true, skipSync: true });
+  if (!isCustomActive()) {
+    await ensureBookLoaded(state.activeBookId);
+  }
+  applyThemeAndTypography();
+
+  const locationChanged = (prevTab !== state.activeTab) || (prevBook !== state.activeBookId) || (prevChapter !== state.activeChapterNum);
+  switchTab(state.activeTab || 'read', { isInit: true, skipScrollTop: !locationChanged });
+  if (!locationChanged) {
+    requestAnimationFrame(() => window.scrollTo({ top: savedScrollY, behavior: 'auto' }));
+  }
+  return true;
 }
 
 function mergeSyncedState(local, remote) {
@@ -3303,22 +3341,10 @@ async function syncWithFirestore(opts = {}) {
     const remoteDoc = snap.exists() ? snap.data() : null;
     const remoteData = (remoteDoc && remoteDoc.data && typeof remoteDoc.data === 'object') ? remoteDoc.data : null;
 
-    const localTs = Number(state.updatedAt) || 0;
     const remoteTs = remoteData ? (Number(remoteData.updatedAt) || 0) : 0;
 
     if (remoteData && !opts.forcePush) {
-      const merged = mergeSyncedState(state, remoteData);
-      const changedLocally = remoteTs > localTs || JSON.stringify(getSyncablePayload()) !== JSON.stringify({ ...merged, localTranslationsMeta: undefined, activeKoTranslationId: undefined, activeEnTranslationId: undefined });
-      if (changedLocally) {
-        state = merged;
-        buildVocabIndex();
-        saveState({ skipTimestamp: true, skipSync: true });
-        if (!isCustomActive()) {
-          await ensureBookLoaded(state.activeBookId);
-        }
-        applyThemeAndTypography();
-        switchTab(state.activeTab || 'read', { isInit: true });
-      }
+      await applyMergedRemoteState(remoteData);
     }
 
     const needPush = opts.forcePush || !remoteData || (Number(state.updatedAt) || 0) > remoteTs;
@@ -3581,22 +3607,10 @@ async function syncWithCloud(opts = {}) {
       } catch (e) {}
     }
 
-    const localTs = Number(state.updatedAt) || 0;
     const remoteTs = remoteData ? (Number(remoteData.updatedAt) || 0) : 0;
 
     if (remoteData && !opts.forcePush) {
-      const merged = mergeSyncedState(state, remoteData);
-      const changedLocally = remoteTs > localTs || JSON.stringify(getSyncablePayload()) !== JSON.stringify({ ...merged, localTranslationsMeta: undefined, activeKoTranslationId: undefined, activeEnTranslationId: undefined });
-      if (changedLocally) {
-        state = merged;
-        buildVocabIndex();
-        saveState({ skipTimestamp: true, skipSync: true });
-        if (!isCustomActive()) {
-          await ensureBookLoaded(state.activeBookId);
-        }
-        applyThemeAndTypography();
-        switchTab(state.activeTab || 'read', { isInit: true });
-      }
+      await applyMergedRemoteState(remoteData);
     }
 
     const needPush = opts.forcePush || !remoteData || (Number(state.updatedAt) || 0) > remoteTs;
